@@ -275,4 +275,203 @@ namespace Ponca
         MatrixType m_axes;    /*!< \brief ellipsoid axes, stored as columns */
         MatrixType m_invAxes; /*!< \brief inverse of m_axes, cached */
     };
+
+    /*!
+     * \brief EllipsoidalNeighborhoodFrame whose axes are parameterized in hyperspherical (polar) coordinates.
+     *
+     * Each axis \f$\mathbf{a}_i\f$ is described by its length (scale) \f$r_i\f$ and `DataPoint::Dim - 1` angles
+     * \f$\varphi_{i,0}, \dots, \varphi_{i,d-2}\f$, following the n-sphere convention:
+     * \f[
+     * \begin{aligned}
+     * a_{i,0}   &= r_i \cos\varphi_{i,0} \\
+     * a_{i,k}   &= r_i \left(\prod_{j<k} \sin\varphi_{i,j}\right) \cos\varphi_{i,k}, \quad 0 < k < d-1 \\
+     * a_{i,d-1} &= r_i \prod_{j<d-1} \sin\varphi_{i,j}
+     * \end{aligned}
+     * \f]
+     * with \f$\varphi_{i,k}\in[0,\pi]\f$ for \f$k<d-2\f$ and \f$\varphi_{i,d-2}\in(-\pi,\pi]\f$.
+     *
+     * Both representations (cartesian and polar) are kept synchronized.
+     *
+     * \tparam DataPoint Point type used for computation
+     */
+    template <class DataPoint>
+    class PolarEllipsoidalNeighborhoodFrame : protected EllipsoidalNeighborhoodFrame<DataPoint>
+    {
+        // We have protected inheritance here to avoid accidental desynchronization between polar and cartesian
+        // representations
+
+        static_assert(DataPoint::Dim >= 2, "Hyperspherical coordinates require at least 2 dimensions");
+        using Base = EllipsoidalNeighborhoodFrame<DataPoint>;
+
+    public:
+        /*! \brief Scalar type from DataPoint */
+        using Scalar = typename DataPoint::Scalar;
+        /*! \brief Vector type from DataPoint */
+        using VectorType = typename DataPoint::VectorType;
+        /*! \brief Matrix type from DataPoint */
+        using MatrixType = typename DataPoint::MatrixType;
+        /*! \brief Angles of a single axis */
+        using AngleVectorType = Eigen::Matrix<Scalar, DataPoint::Dim - 1, 1>;
+        /*! \brief Angles of all axes, the i-th column storing the angles of the i-th axis */
+        using AnglesType = Eigen::Matrix<Scalar, DataPoint::Dim - 1, DataPoint::Dim>;
+
+        using Base::hasLocalFrame;
+        // Inherit cartesian representation
+        using Base::axes;
+        using Base::axis;
+        using Base::center;
+        using Base::changeNeighborhoodFrame;
+        using Base::convertToGlobalBasis;
+        using Base::convertToLocalBasis;
+        using Base::inverseAxes;
+
+        /// \brief Build the frame from its center, with identity axes
+        PONCA_MULTIARCH inline explicit PolarEllipsoidalNeighborhoodFrame(
+            const VectorType& _evalPos = VectorType::Zero())
+            : Base(_evalPos)
+        {
+            setAxes(MatrixType::Identity());
+        }
+
+        /// \brief Build the frame from Polar representation
+        PONCA_MULTIARCH inline PolarEllipsoidalNeighborhoodFrame(const VectorType& _evalPos, const VectorType& _scales,
+                                                                 const AnglesType& _angles)
+            : Base(_evalPos)
+        {
+            setPolarAxes(_scales, _angles);
+        }
+
+        /// \brief Build the frame from Cartesian ellipsoid axes
+        PONCA_MULTIARCH inline PolarEllipsoidalNeighborhoodFrame(const VectorType& _evalPos, const MatrixType& _axes)
+            : Base(_evalPos)
+        {
+            setAxes(_axes);
+        }
+
+        /// \brief Build the frame from Cartesian ellipsoid axes (given by contiguous array)
+        PONCA_MULTIARCH inline PolarEllipsoidalNeighborhoodFrame(const VectorType& _evalPos, const VectorType* _axes)
+            : Base(_evalPos)
+        {
+            setAxes(_axes);
+        }
+
+        /// \copydoc PolarEllipsoidalNeighborhoodFrame(const VectorType&)
+        PONCA_MULTIARCH inline explicit PolarEllipsoidalNeighborhoodFrame(const DataPoint& _evalPoint)
+            : PolarEllipsoidalNeighborhoodFrame(_evalPoint.pos())
+        {
+        }
+
+        /// \copydoc PolarEllipsoidalNeighborhoodFrame(const VectorType&, const VectorType&, const AnglesType&)
+        PONCA_MULTIARCH inline PolarEllipsoidalNeighborhoodFrame(const DataPoint& _evalPoint, const VectorType& _scales,
+                                                                 const AnglesType& _angles)
+            : PolarEllipsoidalNeighborhoodFrame(_evalPoint.pos(), _scales, _angles)
+        {
+        }
+
+        /// \copydoc PolarEllipsoidalNeighborhoodFrame(const VectorType&, const MatrixType&)
+        PONCA_MULTIARCH inline PolarEllipsoidalNeighborhoodFrame(const DataPoint& _evalPoint, const MatrixType& _axes)
+            : PolarEllipsoidalNeighborhoodFrame(_evalPoint.pos(), _axes)
+        {
+        }
+
+        /// \brief Length of each axis
+        PONCA_MULTIARCH inline const VectorType& scales() const { return m_scales; }
+
+        /// \brief Angles of all axes, the i-th column storing the angles of the i-th axis
+        PONCA_MULTIARCH inline const AnglesType& angles() const { return m_angles; }
+
+        /// \brief Set Polar coordinates
+        PONCA_MULTIARCH inline void setPolarAxes(const VectorType& _scales, const AnglesType& _angles)
+        {
+            m_scales = _scales;
+            m_angles = _angles;
+            updateCartesianAxes();
+        }
+
+        /// \brief Set the axes scales
+        PONCA_MULTIARCH inline void setScales(const VectorType& _scales)
+        {
+            m_scales = _scales;
+            updateCartesianAxes();
+        }
+
+        /// \brief Set the axes angles
+        PONCA_MULTIARCH inline void setAngles(const AnglesType& _angles)
+        {
+            m_angles = _angles;
+            updateCartesianAxes();
+        }
+
+        /// \brief Set the axes from Cartesian coordinates
+        PONCA_MULTIARCH inline void setAxes(const MatrixType& _axes)
+        {
+            for (int i = 0; i < DataPoint::Dim; ++i)
+                m_angles.col(i) = cartesianToHyperspherical(_axes.col(i), m_scales(i));
+            Base::setAxes(_axes);
+        }
+
+        /// \brief Set the axes from Cartesian coordinates (given by contiguous array)
+        PONCA_MULTIARCH inline void setAxes(const VectorType* _axes)
+        {
+            MatrixType axes;
+            for (int i = 0; i < DataPoint::Dim; ++i)
+                axes.col(i) = _axes[i];
+            setAxes(axes);
+        }
+
+        /// \brief Convert hyperspherical coordinates (radius and angles) to a Cartesian vector
+        PONCA_MULTIARCH [[nodiscard]] static inline VectorType hypersphericalToCartesian(const Scalar& _r,
+                                                                                         const AngleVectorType& _angles)
+        {
+            PONCA_MULTIARCH_STD_MATH(cos);
+            PONCA_MULTIARCH_STD_MATH(sin);
+
+            VectorType v;
+            Scalar s = _r; // r * product of the sines of the previous angles
+            for (int k = 0; k < DataPoint::Dim - 1; ++k)
+            {
+                v(k) = s * cos(_angles(k));
+                s *= sin(_angles(k));
+            }
+            v(DataPoint::Dim - 1) = s;
+            return v;
+        }
+
+        /*!
+         * \brief Convert a Cartesian vector to hyperspherical coordinates
+         */
+        PONCA_MULTIARCH [[nodiscard]] static inline AngleVectorType cartesianToHyperspherical(const VectorType& _v,
+                                                                                              Scalar& _r)
+        {
+            PONCA_MULTIARCH_STD_MATH(atan2);
+            PONCA_MULTIARCH_STD_MATH(sqrt);
+            constexpr unsigned int d = DataPoint::Dim;
+
+            AngleVectorType angles;
+            angles(d - 2) = atan2(_v(d - 1), _v(d - 2));
+            
+            Scalar tail = sqrt(_v(d - 1) * _v(d - 1) + _v(d - 2) * _v(d - 2));
+            for (int k = d - 3; k >= 0; --k)
+            {
+                angles(k) = atan2(tail, _v(k));
+                tail       = sqrt(tail * tail + _v(k) * _v(k));
+            }
+            _r = tail;
+
+            // Must return here because of Eigen alias typing...
+            return angles;
+        }
+
+    private:
+        PONCA_MULTIARCH inline void updateCartesianAxes()
+        {
+            MatrixType axes;
+            for (int i = 0; i < DataPoint::Dim; ++i)
+                axes.col(i) = hypersphericalToCartesian(m_scales(i), m_angles.col(i));
+            Base::setAxes(axes);
+        }
+
+        VectorType m_scales; // Length of each axis
+        AnglesType m_angles; // Hyperspherical angles of each axis, stored as columns 
+    };
 }; // namespace Ponca

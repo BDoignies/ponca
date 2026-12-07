@@ -59,6 +59,80 @@ void testFrame()
     VERIFY((identityFrame.convertToLocalBasis(q) - centeredFrame.convertToLocalBasis(q)).norm() < epsilon);
 }
 
+template <typename DataPoint>
+void testPolarFrame()
+{
+    using Scalar     = typename DataPoint::Scalar;
+    using VectorType = typename DataPoint::VectorType;
+    using MatrixType = typename DataPoint::MatrixType;
+    using Frame      = Ponca::PolarEllipsoidalNeighborhoodFrame<DataPoint>;
+    using CartFrame  = Ponca::EllipsoidalNeighborhoodFrame<DataPoint>;
+    using AnglesType = typename Frame::AnglesType;
+    static_assert(Ponca::IsNeighborhoodFrame<Frame>);
+
+    const Scalar epsilon     = testEpsilon<Scalar>();
+    const Scalar centerScale = Eigen::internal::random<Scalar>(1, 5);
+    const VectorType center  = centerScale * VectorType::Random();
+    const VectorType q       = VectorType::Random() * Eigen::internal::random<Scalar>(0, 10);
+
+    // Default axes are identity
+    {
+        const Frame frame(center);
+        VERIFY((frame.axes() - MatrixType::Identity()).norm() < epsilon);
+        VERIFY((frame.scales() - VectorType::Ones()).norm() < epsilon);
+    }
+
+    // Cartesian => Polar 
+    {
+
+        const MatrixType rotation = MatrixType(MatrixType::Random().householderQr().householderQ());
+        MatrixType axes;
+        for (int i = 0; i < DataPoint::Dim; ++i)
+            axes.col(i) = rotation.col(i) * Eigen::internal::random<Scalar>(Scalar(0.5), Scalar(5));
+
+        // "Polar" and Cartesian are the same when built the same way
+        const Frame frame(center, axes);
+        const CartFrame cartFrame(center, axes);
+        for (int i = 0; i < DataPoint::Dim; ++i)
+            VERIFY(std::abs(frame.scales()(i) - axes.col(i).norm()) < epsilon);
+
+        // Polar is the same as Cartesian
+        const Frame polarFrame(center, frame.scales(), frame.angles());
+        VERIFY((polarFrame.axes() - axes).norm() < epsilon);
+        VERIFY((polarFrame.inverseAxes() - cartFrame.inverseAxes()).norm() < epsilon);
+
+        // Same frames should map to same points
+        VERIFY((polarFrame.convertToLocalBasis(q) - cartFrame.convertToLocalBasis(q)).norm() < epsilon);
+        VERIFY((polarFrame.convertToGlobalBasis(polarFrame.convertToLocalBasis(q)) - q).norm() < epsilon);
+    }
+
+    // Polar => Cartesian
+    {
+        // Random polar data
+        VectorType scales = VectorType::Random().cwiseAbs() + VectorType::Constant(Scalar(0.5));
+        AnglesType angles = AnglesType::Random() * Scalar(M_PI);
+
+        Frame f(center, scales, angles);
+
+        // Scale is correct
+        for (int i = 0; i < DataPoint::Dim; ++i)
+            VERIFY(std::abs(f.axis(i).norm() - scales(i)) < epsilon);
+        
+        // Polar frame built with cartesian axes gives same scales / axes
+        Frame g(center, f.axes());
+        VERIFY((g.axes() - f.axes()).norm() < epsilon);
+        VERIFY((g.scales() - scales).norm() < epsilon);
+
+        // Check both are synchron
+        f.setScales(Scalar(2) * scales);
+        VERIFY((f.axes() - Scalar(2) * g.axes()).norm() < epsilon);
+        VERIFY((f.inverseAxes() * f.axes() - MatrixType::Identity()).norm() < epsilon);
+
+        f.setAngles(g.angles());
+        VERIFY((f.axes() - Scalar(2) * g.axes()).norm() < epsilon);
+    }
+}
+
 template <typename DataPoint, typename WeightKernel>
 void testDistWeightFilter()
 {
@@ -107,6 +181,7 @@ void callSubTests()
     for (int i = 0; i < g_repeat; ++i)
     {
         CALL_SUBTEST((testFrame<Point>()));
+        CALL_SUBTEST((testPolarFrame<Point>()));
         CALL_SUBTEST((testDistWeightFilter<Point, Ponca::SmoothWeightKernel<Scalar>>()));
         CALL_SUBTEST((testDistWeightFilter<Point, Ponca::GaussianWeightKernel<Scalar>>()));
     }
@@ -125,6 +200,7 @@ int main(const int argc, char** argv)
     cout << "double" << flush;
     callSubTests<double, 3>();
     callSubTests<double, 2>();
+    callSubTests<double, 4>();
     cout << " (ok), " << flush;
     cout << "long double" << flush;
     callSubTests<long double, 3>();
