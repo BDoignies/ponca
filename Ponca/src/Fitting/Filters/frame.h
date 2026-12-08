@@ -437,6 +437,37 @@ namespace Ponca
             return v;
         }
 
+        // \brief Derivative of hypersphericalToCartesian with respect to the k-th angle
+        PONCA_MULTIARCH [[nodiscard]] static inline VectorType hypersphericalAngleDerivative(
+            const Scalar& _r, const AngleVectorType& _angles, int _k)
+        {
+            PONCA_MULTIARCH_STD_MATH(cos);
+            PONCA_MULTIARCH_STD_MATH(sin);
+
+            VectorType v;
+            Scalar s = _r;
+            for (int j = 0; j < DataPoint::Dim - 1; ++j)
+            {
+                if (j < _k)
+                {
+                    v(j) = Scalar(0);
+                    s *= sin(_angles(j));
+                }
+                else if (j == _k)
+                {
+                    v(j) = -s * sin(_angles(j));
+                    s *= cos(_angles(j));
+                }
+                else
+                {
+                    v(j) = s * cos(_angles(j));
+                    s *= sin(_angles(j));
+                }
+            }
+            v(DataPoint::Dim - 1) = s;
+            return v;
+        }
+
         /*!
          * \brief Convert a Cartesian vector to hyperspherical coordinates
          */

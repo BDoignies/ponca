@@ -4,7 +4,7 @@ Current head (TODO)
 
 - API
     - [fitting] Add EllipsoidalNeighborhoodFrame and DistWeightEllipsoidalFilter (#355)
-    - [fitting] Add PolarEllipsoidalNeighborhoodFrame (#355)
+    - [fitting] Add PolarEllipsoidalNeighborhoodFrame and PolarDistWeightFilter (#355)
 
 --------------------------------------------------------------------------------
 Current head (v.2.0.alpha4 RC)

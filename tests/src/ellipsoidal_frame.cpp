@@ -173,6 +173,53 @@ void testDistWeightFilter()
     }
 }
 
+template <typename DataPoint, typename WeightKernel>
+void testPolarDistWeightFilter()
+{
+    using Scalar     = typename DataPoint::Scalar;
+    using MatrixType = typename DataPoint::MatrixType;
+    using VectorType = typename DataPoint::VectorType;
+    using Filter     = Ponca::PolarDistWeightFilter<DataPoint, WeightKernel>;
+    using CartFilter = Ponca::DistWeightEllipsoidalFilter<DataPoint, WeightKernel>;
+    using AnglesType = typename Filter::AnglesType;
+
+    const Scalar epsilon     = testEpsilon<Scalar>();
+    const Scalar centerScale = Eigen::internal::random<Scalar>(1, 5);
+    const VectorType center  = centerScale * VectorType::Random();
+    const Scalar t           = Eigen::internal::random<Scalar>(Scalar(1), Scalar(3));
+
+    const MatrixType rotation = MatrixType(MatrixType::Random().householderQr().householderQ());
+    const VectorType axesLen  = VectorType::Random().cwiseAbs() + VectorType::Constant(Scalar(0.5));
+    const Filter cartBuilt(center, t, MatrixType(rotation * axesLen.asDiagonal()));
+    const VectorType scales = cartBuilt.scales();
+    const AnglesType angles = cartBuilt.angles();
+    const Filter filter(center, t, scales, angles);
+
+    static_assert(Ponca::IsNeighborhoodFilter<Filter>);
+    static_assert(Ponca::IsNeighborhoodFrame<Filter>);
+
+    const VectorType lq =
+        VectorType::Random().normalized() * Eigen::internal::random<Scalar>(Scalar(0.2), Scalar(0.8)) * t;
+    const VectorType q = filter.convertToGlobalBasis(lq);
+    const DataPoint dq(q);
+
+    // Space / scale derivatives are the same as the cartesian filter
+    {
+        const CartFilter cartFilter(center, t, filter.axes());
+        VERIFY(std::abs(filter(dq).first - cartFilter(dq).first) < epsilon);
+        VERIFY((filter.spacedw(q, dq) - cartFilter.spacedw(q, dq)).norm() < epsilon);
+        VERIFY((filter.spaced2w(q, dq) - cartFilter.spaced2w(q, dq)).norm() < epsilon);
+        VERIFY(std::abs(filter.scaledw(q, dq) - cartFilter.scaledw(q, dq)) < epsilon);
+        VERIFY(std::abs(filter.scaled2w(q, dq) - cartFilter.scaled2w(q, dq)) < epsilon);
+        VERIFY((filter.scaleSpaced2w(q, dq) - cartFilter.scaleSpaced2w(q, dq)).norm() < epsilon);
+        VERIFY(std::abs(filter.distance(q) - lq.norm()) < epsilon);
+    }
+
+    // There is a parametrization problem in 0, verify derivatives are correct here 
+    VERIFY(filter.axesScalesdDist(center, DataPoint(center)).norm() == Scalar(0));
+    VERIFY(filter.axesAnglesdDist(center, DataPoint(center)).norm() == Scalar(0));
+}
+
 template <typename Scalar, int Dim>
 void callSubTests()
 {
@@ -184,6 +231,8 @@ void callSubTests()
         CALL_SUBTEST((testPolarFrame<Point>()));
         CALL_SUBTEST((testDistWeightFilter<Point, Ponca::SmoothWeightKernel<Scalar>>()));
         CALL_SUBTEST((testDistWeightFilter<Point, Ponca::GaussianWeightKernel<Scalar>>()));
+        CALL_SUBTEST((testPolarDistWeightFilter<Point, Ponca::SmoothWeightKernel<Scalar>>()));
+        CALL_SUBTEST((testPolarDistWeightFilter<Point, Ponca::GaussianWeightKernel<Scalar>>()));
     }
 }
 

@@ -213,13 +213,18 @@ namespace Ponca
         be assigned with a weight of \f$0\f$. For non-compact (ie. global) kernels, the weights are computed for all 
         points.
 
-        \see DistWeightFilter, EllipsoidalNeighborhoodFrame
+        \tparam _NeighborhoodFrame Ellipsoidal frame used to express the queries. It must provide
+        `convertToLocalBasis` and `inverseAxes` (e.g., EllipsoidalNeighborhoodFrame or
+        PolarEllipsoidalNeighborhoodFrame).
+
+        \see DistWeightFilter, EllipsoidalNeighborhoodFrame, PolarDistWeightFilter
 
         \warning DistWeightEllipsoidalFilter assumes that the evaluation scale t is strictly positive, but the valus 
         is not checked
     */
-    template <class _DataPoint, class WeightKernel>
-    class DistWeightEllipsoidalFilter : public EllipsoidalNeighborhoodFrame<_DataPoint>
+    template <class _DataPoint, class WeightKernel,
+              class _NeighborhoodFrame = EllipsoidalNeighborhoodFrame<_DataPoint>>
+    class DistWeightEllipsoidalFilter : public _NeighborhoodFrame
     {
     public:
         /*! \brief Alias to _DataPoint template parameter */
@@ -233,7 +238,7 @@ namespace Ponca
         /*! \brief Return type of the method #w() */
         using WeightReturnType = PONCA_MULTIARCH_CU_STD_NAMESPACE(pair)<Scalar, VectorType>;
         /// \brief Frame used to express the neighbors locally
-        using NeighborhoodFrame = EllipsoidalNeighborhoodFrame<DataPoint>;
+        using NeighborhoodFrame = _NeighborhoodFrame;
         /// \brief Flag indicating if the weighting kernel is compact of not
         static constexpr bool isCompact = WeightKernel::isCompact;
 
@@ -344,6 +349,136 @@ namespace Ponca
         WeightKernel m_wk; /*!< \brief 1D function applied to weight queries */
 
     }; // class DistWeightEllipsoidalFilter
+
+    /*!
+        \brief Weight neighbors according to their distance to a reference position, measured in an ellipsoidal frame
+        whose axes are parameterized in hyperspherical coordinates.
+
+        In addition to the space and scale derivatives of DistWeightEllipsoidalFilter, this class provides the
+        derivatives of the ellipsoidal distance and of the weight with respect to the axes scales \f$r_i\f$ and angles
+        \f$\varphi_{i,k}\f$ (see PolarEllipsoidalNeighborhoodFrame for the convention).
+
+        In order to differentiate w.r.t axes or angles, we first derive the chain rule up until the matrix. 
+        Notations:
+        - x is the point in global coordinates
+        - p is the basis center
+        - A is the axis matrix
+        - q = A^{-1} (x - p) is the point in local coordinates
+        - d = ||q|| is the distance in the frame
+        - w = f(d / t) is the final weight
+
+        We have, for an arbitrary parameter k by chain rule:
+        - dw / dk = f'(d / t) / t * dd / dk
+        - dd / dk = q^T / d * dq / dk
+        - dq / dk = dA^{-1} / dk * (x - p)
+        - dA^{-1} / dk = -A^{-1} * dA / dk * A^{-1}
+
+        For axis scaling r_i: 
+        - dA / dr_i = u_i e_i^T (where u_i is the i-th column of A before scaling)
+        - dA^{-1} / dk = -A^{-1} * u_i e_i^T * A^{-1}, but A^{-1}u_i = e_i / r_i
+                       = -e_i e_i^T A^{-1} / r_i
+        - dq / dk = -e_i e_i^T A^{-1}(x - p) / r_i
+                  = -e_i e_i^T q / r_i
+                  = -q_i e_i / r_i
+        In the end:
+        - dw / dk = (f'(d / t) / d) * -q_i^2 / (d * r_i)
+                    ^               ^
+                    ^               axesScalesdw
+                    distToWeightFactor  
+
+        For angle derivative:
+        - phi_{i,k} = k-th angle for i-th vector
+        - dA / phi_{i,k} = da_i / dphi{i, k} e_i^T = r_i du_i / dphi_{i,k} e_i^T
+        - du_i / dphi_{i,k} = 0 if (i < k)
+                              -sin phi_k prod_{j<i, j!=k} sin (phi_{i,j}) (i=k),
+                              prod_{j<i, j!=k} sin (phi_{i,j}) cos (phi_{i,j}) cos (phi_{i,m}) (k < m < d - 1)
+                              prod_{j<d, j!=k} sin (phi_{i,j}) cos (phi_{i, k}) (k = d)
+        - dq / dphi_{i, k} = -q A^{-1} da_i / dphi_{i,k}
+        In the end:
+        - dw / dk =  f'(d / t) / t-q * <A^-T q / d, da_i / dphi_{i,k}>                              
+                     ^               ^              ^
+                     ^               ^              PolarEllipsoidalFrame::hypersphericalAngleDerivative
+                     ^               axesAnglesdDist
+                     ^
+                     distToWeightFactor  
+
+
+        \tparam DataPoint Type of input points.
+        \tparam WeightKernel 1d function used to compute the weight, see DistWeightEllipsoidalFilter
+
+        \see DistWeightEllipsoidalFilter, PolarEllipsoidalNeighborhoodFrame
+    */
+    template <class _DataPoint, class WeightKernel>
+    class PolarDistWeightFilter
+        : public DistWeightEllipsoidalFilter<_DataPoint, WeightKernel, PolarEllipsoidalNeighborhoodFrame<_DataPoint>>
+    {
+        using Base =
+            DistWeightEllipsoidalFilter<_DataPoint, WeightKernel, PolarEllipsoidalNeighborhoodFrame<_DataPoint>>;
+
+    public:
+        using typename Base::DataPoint;
+        using typename Base::MatrixType;
+        using typename Base::NeighborhoodFrame;
+        using typename Base::Scalar;
+        using typename Base::VectorType;
+        using typename Base::WeightReturnType;
+        /*! \brief Angles of all axes, the i-th column storing the angles of the i-th axis */
+        using AnglesType = typename NeighborhoodFrame::AnglesType;
+        using Base::isCompact;
+
+        // Cartesian constructors
+        using Base::Base;
+
+        /*!
+            \brief Constructor that defines the evaluation position, scale, and the axes in polar coordinates
+            \warning t > 0
+        */
+        PONCA_MULTIARCH inline PolarDistWeightFilter(const VectorType& _evalPos, const Scalar& _t,
+                                                     const VectorType& _scales, const AnglesType& _angles)
+            : Base(_evalPos, _t)
+        {
+            NeighborhoodFrame::setPolarAxes(_scales, _angles);
+        }
+
+        ///! \copydoc PolarDistWeightFilter(const VectorType&, const Scalar&, const VectorType&, const AnglesType&)
+        PONCA_MULTIARCH inline PolarDistWeightFilter(const DataPoint& _evalPoint, const Scalar& _t,
+                                                     const VectorType& _scales, const AnglesType& _angles)
+            : PolarDistWeightFilter(_evalPoint.pos(), _t, _scales, _angles)
+        {
+        }
+
+        // \brief Ellipsoidal distance 
+        PONCA_MULTIARCH [[nodiscard]] inline Scalar distance(const VectorType& _q) const
+        {
+            return NeighborhoodFrame::convertToLocalBasis(_q).norm();
+        }
+
+        // \brief Derivative of the ellipsoidal distance w.r.t. the axes scales:
+        PONCA_MULTIARCH [[nodiscard]] inline VectorType axesScalesdDist(const VectorType& _q,
+                                                                        const DataPoint& /*attributes*/) const;
+
+        // \brief Derivative of the ellipsoidal distance w.r.t. the axes angles
+        PONCA_MULTIARCH [[nodiscard]] inline AnglesType axesAnglesdDist(const VectorType& _q,
+                                                                        const DataPoint& /*attributes*/) const;
+    protected:
+        using Base::m_t;
+        using Base::m_wk;
+
+        PONCA_MULTIARCH [[nodiscard]] inline VectorType axesScalesdw(const VectorType& _q,
+                                                                    const DataPoint& /*attributes*/) const
+        requires KernelProvidesFirstOrderDerivative<WeightKernel>;
+
+        PONCA_MULTIARCH [[nodiscard]] inline AnglesType axesAnglesdw(const VectorType& _q,
+                                                                     const DataPoint& /*attributes*/) const
+            requires KernelProvidesFirstOrderDerivative<WeightKernel>;
+
+
+        PONCA_MULTIARCH [[nodiscard]] inline Scalar distToWeightFactor(const Scalar& _d) const
+            requires KernelProvidesFirstOrderDerivative<WeightKernel>
+        {
+            return ((!isCompact) || (_d <= m_t)) ? Scalar(m_wk.df(_d / m_t) / m_t) : Scalar(0.);
+        }
+    }; // class PolarDistWeightFilter
 
     namespace internal
     {
