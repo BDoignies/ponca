@@ -4,8 +4,13 @@
  file, You can obtain one at http://mozilla.org/MPL/2.0/.
 */
 #include <algorithm>
+#include <optional>
 #include <span>
 #include <string>
+#include <variant>
+
+#include <nanobind/stl/optional.h>
+#include <nanobind/stl/variant.h>
 
 #include "FittingList.h"
 #include "../SpatialPartitioning/pykdtree.h"
@@ -45,6 +50,86 @@ void addComputation(PyCo& self, Computation id, nb::ndarray<typename PyCo::Scala
 }
 
 /**
+ * \brief Sets the neighborhoods of a compute object, rejecting invalid configurations
+ *
+ * The neighbors of a center are its k nearest neighbors when k is given (which requires a KDTree), and the points
+ * within the radius otherwise. Filters that weight neighbors with a scale (see Ponca::ProvidesScale) require the
+ * radius, even with k, while other filters would ignore it with k, so it must not be given then.
+ *
+ * Bounds of k are not checked here, as they depend on the kdtree (see PerformKDTreeComputation).
+ *
+ * \param self The instance of the object
+ * \param centers Filter centers
+ * \param radius Radius of each filter, or of every filter
+ * \param k Number of neighbors of each filter, or of every filter
+ * \param normals Normal of each filter
+ */
+template <typename PyCo>
+void setNeighborFilter(
+    PyCo& self, const PyVectorArray<typename PyCo::Point>& centers,
+    const std::optional<std::variant<PyScalarArray<typename PyCo::Point>, typename PyCo::Scalar>>& radius,
+    const std::optional<std::variant<typename PyCo::PyIndexArray, int>>& k,
+    const PyVectorArray<typename PyCo::Point>& normals)
+{
+    using Scalar      = typename PyCo::Scalar;
+    using RadiusArray = PyScalarArray<typename PyCo::Point>;
+    using IndexArray  = typename PyCo::PyIndexArray;
+
+    if (!radius && !k)
+        throw std::invalid_argument("Either a radius or a number of neighbors (k) must be given");
+
+    if constexpr (Ponca::ProvidesScale<typename PyCo::ComputeObject::NeighborFilter>)
+    {
+        if (!radius)
+            throw std::invalid_argument("The neighbor filter of this compute object weights neighbors with a scale: "
+                                        "a radius must be given, even with k");
+    }
+    else if (radius && k)
+        throw std::invalid_argument("The neighbor filter of this compute object does not weight neighbors with a "
+                                    "scale: the radius would be ignored with k, do not give it");
+
+    const std::array<size_t, 1> shape{centers.shape(0)};
+    const auto toArray = [&](auto value) {
+        return broadcastTo(value, shape, centers.device_type(), centers.device_id());
+    };
+
+    const Scalar* radiusValue = radius ? std::get_if<Scalar>(&*radius) : nullptr;
+    const RadiusArray radii   = !radius       ? RadiusArray(toArray(Scalar(0)))
+                                : radiusValue ? RadiusArray(toArray(*radiusValue))
+                                              : std::get<RadiusArray>(*radius);
+
+    const int* kValue = k ? std::get_if<int>(&*k) : nullptr;
+    if (kValue && *kValue < 1)
+        throw std::invalid_argument("k must be at least 1");
+    const IndexArray knn = !k ? IndexArray() : kValue ? IndexArray(toArray(*kValue)) : std::get<IndexArray>(*k);
+
+    self.setNeighborFilter(centers, radii, knn, normals);
+}
+
+/**
+ * \brief Runs computeWithIds on a neighbor query
+ *
+ * Neighbors are not gathered, as it would require dynamic allocations on the device:
+ * the query is run again on each pass instead.
+ */
+template <typename Co, typename Tree, typename Query>
+PONCA_MULTIARCH Ponca::FIT_RESULT ComputeOnQuery(Co& co, const Tree& tree, Query&& neighbors)
+{
+    if constexpr (SupportsDevice<Co>)
+        return co.computeWithIds(neighbors, tree.points());
+    else
+    {
+        // Host-only objects (such as CNC) expect STL-like containers.
+        // begin() runs the search, and must be called before end(): std::copy(begin(), end())
+        // does not guarantee this order, a range-based for loop does.
+        std::vector<int> indices;
+        for (int idx : neighbors)
+            indices.push_back(idx);
+        return co.computeWithIds(indices, std::span(tree.points(), tree.pointCount()));
+    }
+}
+
+/**
  * \brief Perform the compute method on a point cloud
  */
 struct PerformRawCloudComputation
@@ -55,44 +140,46 @@ struct PerformRawCloudComputation
      * \param co The compute object
      * \param cloud The view of the point cloud
      * \param i Index into the filter list
+     * \param radius Radius of the filter (unused, the filter holds it if it needs it)
      */
-    template <typename Co, typename Cloud>
-    PONCA_MULTIARCH Ponca::FIT_RESULT operator()(Co& co, const Cloud& cloud, unsigned int i) const
+    template <typename Co, typename Cloud, typename Scalar>
+    PONCA_MULTIARCH Ponca::FIT_RESULT operator()(Co& co, const Cloud& cloud, unsigned int i, Scalar radius) const
     {
         return co.compute(cloud.begin(), cloud.end());
     }
 };
 
 /**
- * \brief Perform the compute method on a KDTree
+ * \brief Perform the compute method on the neighbors of the filter centers, found with a KDTree: the k nearest
+ * neighbors when k is given, the neighbors within the radius otherwise
  */
 struct PerformKDTreeComputation
 {
     /**
-     * Neighbors are not gathered, as it would require dynamic allocations on the device:
-     * the query is run again on each pass instead.
-     *
+     * Number of neighbors of each filter, no data for range queries (see PyComputeObject::filterKnn)
+     */
+    DeviceArrayView<int> knn;
+
+    /**
      * \tparam Co The compute obejct to perform the compute method on
      *
      * \param co The compute object
      * \param tree The view of the kdtree
      * \param i Index into the filter list
+     * \param radius Radius of the filter, which it may not provide (see Ponca::ProvidesScale)
      */
-    template <typename Co, typename Tree>
-    PONCA_MULTIARCH Ponca::FIT_RESULT operator()(Co& co, const Tree& tree, unsigned int i) const
+    template <typename Co, typename Tree, typename Scalar>
+    PONCA_MULTIARCH Ponca::FIT_RESULT operator()(Co& co, const Tree& tree, unsigned int i, Scalar radius) const
     {
-        const auto& nf = co.getNeighborFilter();
-        auto neighbors = tree.rangeNeighbors(nf.frame().center(), nf.evalScale());
+        const auto center = co.getNeighborFilter().frame().center();
+        if (knn.data == nullptr)
+            return ComputeOnQuery(co, tree, tree.rangeNeighbors(center, radius));
 
-        if constexpr (SupportsDevice<Co>)
-            return co.computeWithIds(neighbors, tree.points());
-        else
-        {
-            // Host-only objects (such as CNC) expect STL-like containers
-            std::vector<int> indices;
-            std::copy(neighbors.begin(), neighbors.end(), std::back_inserter(indices));
-            return co.computeWithIds(indices, std::span(tree.points(), tree.pointCount()));
-        }
+        // Bounds are checked on the python side: this only avoids out of bounds accesses
+        const int k = *(knn.data + i * knn.stride[0]);
+        if (k < 1 || k > int(Tree::Traits::MAX_KNN_SIZE) || k > int(tree.sampleCount()))
+            return Ponca::FIT_RESULT::UNDEFINED;
+        return ComputeOnQuery(co, tree, tree.kNearestNeighbors(center, k));
     }
 };
 
@@ -120,6 +207,9 @@ struct ExtractComputationFunctor
 template <typename PyCo, typename Cloud>
 auto computeRawPointCloud(PyCo& self, const Cloud& cloud)
 {
+    if (self.filterKnn().is_valid())
+        throw std::invalid_argument("k nearest neighbors queries (k given to setNeighborFilter) require a KDTree");
+
     return self.compute(cloud, PerformRawCloudComputation{}, ExtractComputationFunctor{});
 }
 
@@ -132,7 +222,10 @@ auto computeRawPointCloud(PyCo& self, const Cloud& cloud)
 template <typename PyCo, typename PyKDTree>
 auto computeKDTree(PyCo& self, const PyKDTree& cloud)
 {
-    return self.compute(cloud, PerformKDTreeComputation{}, ExtractComputationFunctor{});
+    // Without k, the view has no data: range queries are performed
+    const auto& k  = self.filterKnn();
+    const auto knn = k.is_valid() ? DeviceArrayView<int>(nb::ndarray<int>(k)) : DeviceArrayView<int>();
+    return self.compute(cloud, PerformKDTreeComputation{knn}, ExtractComputationFunctor{});
 }
 
 /**
@@ -191,16 +284,8 @@ void RegisterComputeObjects(nb::module_& m, std::set<std::string>& list)
         auto pyco                 = nb::class_<PyCo>(m, newname.c_str());
         pyco.def(nb::init<>());
 
-        // setNeighborFilter has two overloads nanobind can not distinguish; we need to explicitely cast them
-        using ArraySetter  = void (PyCo::*)(const PyVectorArray<typename PyCo::Point>&,
-                                            const PyScalarArray<typename PyCo::Point>&,
-                                            const PyVectorArray<typename PyCo::Point>&);
-        using ScalarSetter = void (PyCo::*)(const PyVectorArray<typename PyCo::Point>&, typename PyCo::Scalar,
-                                            const PyVectorArray<typename PyCo::Point>&);
-        pyco.def("setNeighborFilter", static_cast<ArraySetter>(&PyCo::setNeighborFilter), nb::arg("centers"),
-                 nb::arg("radius"), nb::arg("normal").none());
-        pyco.def("setNeighborFilter", static_cast<ScalarSetter>(&PyCo::setNeighborFilter), nb::arg("centers"),
-                 nb::arg("radius"), nb::arg("normal").none());
+        pyco.def("setNeighborFilter", &setNeighborFilter<PyCo>, nb::arg("centers"), nb::arg("radius").none(),
+                 nb::arg("k").none(), nb::arg("normal").none());
         pyco.def("addComputation", &addComputation<PyCo>, nb::arg("id"), nb::arg("data").none());
         pyco.def("compute", &computeRawPointCloud<PyCo, PointCloud>);
         pyco.def("compute", &computeKDTree<PyCo, PyKDTree<PointCloud>>);

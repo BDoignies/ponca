@@ -183,7 +183,7 @@ class TestAPI(unittest.TestCase):
 
                     for data in [pc, pyponca.PointCloud(pc, pc), self.kdtree(pc), self.kdtree(pc, False)]:
                         object = pyponca.__dict__[co]()
-                        object.setNeighborFilter(pc, ts, flt, pc)
+                        object.setNeighborFilter(pc, ts, flt, normals = pc)
                         object.addComputation(pyponca.Computation.NONE)
                         try:
                             result = object.compute(data)

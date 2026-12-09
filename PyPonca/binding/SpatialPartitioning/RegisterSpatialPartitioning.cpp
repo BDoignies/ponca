@@ -59,8 +59,8 @@ void RegisterKDTree(nb::module_& m)
             for (size_t j = results[i].size(); j < maxSize; ++j)
                 *(newData + j + i * maxSize) = -1;
         }
-        return nb::ndarray<nb::array_api>(newData, {v.shape(0), (size_t)maxSize}, PyArrayDeleter(newData),
-                                          {maxSize, 1}, nb::dtype<IndexType>(), nb::device::cpu::value);
+        return nb::ndarray<nb::array_api>(newData, {v.shape(0), (size_t)maxSize}, PyArrayDeleter(newData), {maxSize, 1},
+                                          nb::dtype<IndexType>(), nb::device::cpu::value);
     };
 
     const std::string treeName = "KdTree" + PointCloud::PointName;
@@ -70,6 +70,8 @@ void RegisterKDTree(nb::module_& m)
         .def("toDevice", &KdTree::toDevice, "device"_a, "device_id"_a = 0)
         .def_prop_ro("device_type", [](const KdTree& pytree) { return int(pytree.device_type()); })
         .def_prop_ro("device_id", [](const KdTree& pytree) { return int(pytree.device_id()); })
+        .def_prop_ro("sampleCount", [](const KdTree& pytree) { return int(pytree.view().sampleCount()); })
+        .def_prop_ro_static("maxKNN", [](nb::handle) { return int(KdTree::View::Traits::MAX_KNN_SIZE); })
         .def("rangeNeighbors",
              [](const KdTree& pytree, const PyVector<Point>& pos, Scalar radius) {
                  CheckHostQuery(pytree, pos.device_type());
@@ -91,12 +93,12 @@ void RegisterKDTree(nb::module_& m)
         .def("rangeNeighbors", rangeNeighborsMulti, "pos"_a, "radius"_a)
         .def(
             "rangeNeighbors",
-            [&](const KdTree& pytree, const PyVectorArray<Point>& v, Scalar radius) { // B
-                auto radii = CreateDeviceArray<Scalar>({1}, nb::device::cpu::value);
-                *static_cast<Scalar*>(radii.data()) = radius;
-                
+            [&](const KdTree& pytree, const PyVectorArray<Point>& v, Scalar radius) {
+                // Same radius for every position: queries are only performed on the CPU
+                const auto radii = broadcastTo(radius, std::array<size_t, 1>{v.shape(0)});
                 return rangeNeighborsMulti(pytree, v, PyScalarArray<Point>(radii));
-            }, "pos"_a, "radius"_a);
+            },
+            "pos"_a, "radius"_a);
 }
 
 void RegisterSpatialPartitioning(nb::module_& m, nb::module_& internal)

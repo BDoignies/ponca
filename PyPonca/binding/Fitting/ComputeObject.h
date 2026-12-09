@@ -139,6 +139,7 @@ template <typename _CO, bool _DeviceSupport>
 struct PyComputeObject
 {
 public:
+    using PyIndexArray  = nb::ndarray<int, nb::ndim<1>>;
     using ComputeObject = _CO;
     using Point         = typename ComputeObject::DataPoint;
     using Scalar        = typename Point::Scalar;
@@ -158,8 +159,10 @@ public:
      *
      * \param _pos The position array
      * \param _t The scalar (radius) array
+     * \param _k The number of neighbors of each filter, empty when not given
+     * \param _normals The normal array, empty when not given
      */
-    void setNeighborFilter(const PyVectorArray<Point>& _pos, const PyScalarArray<Point>& _t,
+    void setNeighborFilter(const PyVectorArray<Point>& _pos, const PyScalarArray<Point>& _t, const PyIndexArray& _k,
                            const PyVectorArray<Point>& _normals)
     {
         if (_pos.device_type() != _t.device_type())
@@ -173,6 +176,15 @@ public:
 
         if (_t.shape(0) != _pos.shape(0) && _t.shape(0) != 1)
             throw std::invalid_argument("Incompatible shapes between filter pos and radii");
+
+        if (_k.is_valid())
+        {
+            if (_k.device_type() != _pos.device_type() || _k.device_id() != _pos.device_id())
+                throw std::invalid_argument("Incompatible devices between pos and k.");
+
+            if (_k.shape(0) != _pos.shape(0) && _k.shape(0) != 1)
+                throw std::invalid_argument("Incompatible shapes between filter pos and k");
+        }
 
         if constexpr (RequiresFilterNormals())
         {
@@ -195,24 +207,15 @@ public:
         m_filterCenters = _pos;
         m_filterRadius  = PyScalarArray<Point>(broadcastArrayTo<Scalar, 1>(_t, {_pos.shape(0)}));
         m_filterNormals = _normals;
+        m_filterKnn     = _k.is_valid() ? PyIndexArray(broadcastArrayTo<int, 1>(_k, {_pos.shape(0)})) : PyIndexArray();
 
         m_hasFilter = true;
     }
 
     /**
-     * \brief Sets the neighborFilter informations, with the same radius for every filter
-     *
-     * The radius is stored in a single-element array on the device of the centers, then broadcast.
-     *
-     * \param _pos The position array
-     * \param _t The radius of every filter
+     * \brief Number of neighbors of each filter, given to setNeighborFilter (invalid array when not given)
      */
-    void setNeighborFilter(const PyVectorArray<Point>& _pos, Scalar _t, const PyVectorArray<Point>& _normals)
-    {
-        auto radius = CreateDeviceArray<Scalar>({1}, _pos.device_type(), _pos.device_id());
-        CopyBytes(radius.data(), _pos.device_type(), &_t, nb::device::cpu::value, sizeof(Scalar));
-        setNeighborFilter(_pos, PyScalarArray<Point>(radius), _normals);
-    }
+    const PyIndexArray& filterKnn() const { return m_filterKnn; }
 
     /**
      * \brief Adds a computation to be performed
@@ -231,6 +234,7 @@ public:
      * - Co& co: the compute cobject. Do not forget the reference !!!
      * - const Cloud& cloud: The view of the point cloud
      * - unsigned int i: The index of the filter
+     * - Scalar radius: The radius of the filter, which it may not provide (see Ponca::ProvidesScale)
      *
      * A function is given in order to extract results once the main compute is performed.
      * The expected signature is:
@@ -407,7 +411,7 @@ public:
 
             if (filterOk)
             {
-                views.status[i] = static_cast<int>(cf(computeObject, cloud, i));
+                views.status[i] = static_cast<int>(cf(computeObject, cloud, i, queryRadius));
 
                 // We do not check for result. The cost of running this loop is low and avoid
                 // unnecessary if.
@@ -444,4 +448,8 @@ private:
      * Filters normals
      */
     PyVectorArray<Point> m_filterNormals;
+    /**
+     * Number of neighbors of each filter (see filterKnn)
+     */
+    PyIndexArray m_filterKnn;
 };

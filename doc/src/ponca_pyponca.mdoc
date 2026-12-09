@@ -150,7 +150,9 @@ namespace Ponca
        array of shape `(1,)`) broadcast to every query: returns an `int64` array of shape `(M, K)`, where `K` is the
        largest neighborhood size. Each row is padded with `-1`.
 
-    When given to `compute`, a `KDTree` restricts each fit to the points returned by `rangeNeighbors(center, radius)`.
+    When given to `compute`, a `KDTree` restricts each fit to the points returned by `rangeNeighbors(center, radius)`,
+    or to the `k` nearest points of the center when `k` is given to `setNeighborFilter` (see
+    \ref pyponca_manual_filters).
     When using a plain `PointCloud` without `KDTree`, every point of the cloud needs to be visited for every fit and the
     neighbor filter alone decides which points contribute. The `KDTree` is therefore much faster for large point clouds.
 
@@ -196,8 +198,8 @@ namespace Ponca
     cloud) raises a `NotImplementedError`.
 
     A compute object provides three methods:
-     - `setNeighborFilter(centers, radii, nf = pyponca.Filters.SMOOTH_WEIGHT, normals = None)`: sets the
-       neighborhoods, see \ref pyponca_manual_filters,
+     - `setNeighborFilter(centers, radius = None, nf = pyponca.Filters.SMOOTH_WEIGHT, *, k = None, normals = None)`:
+       sets the neighborhoods, see \ref pyponca_manual_filters (`k` and `normals` must be passed by name),
      - `addComputation(id, input = None)`: appends a computation to perform after each fit, see
        \ref pyponca_manual_computations,
      - `compute(data)`: performs all fits on `data` (a `PointCloud`, a `KDTree` or a raw `(N, D)` array) and returns
@@ -210,15 +212,32 @@ namespace Ponca
 
     \subsubsection pyponca_manual_filters Neighbor filters
 
-    `setNeighborFilter(centers, radii, nf, normals)` describes the set of neighborhoods to process: one independent
-    fit is performed for each center.
+    `setNeighborFilter(centers, radius, nf, *, k, normals)` describes the set of neighborhoods to process: one
+    independent fit is performed for each center. `k` and `normals` are keyword-only arguments, e.g.
+    `fit.setNeighborFilter(centers, 0.1, k = 16)` or `fit.setNeighborFilter(centers, radii, normals = normals)`.
      - `centers` is an array of shape `(M, D)`. `M` does not need to match the size of the point cloud.
-     - `radii` is a 1D array of shape `(M,)`, or a scalar (python or NumPy number, or an array of shape `(1,)`) to use
-       the same radius for every center. A scalar is stored on the device of `centers`, so `fit.setNeighborFilter(
+     - `radius` is a 1D array of shape `(M,)`, or a scalar (python or NumPy number, or an array of shape `(1,)`) to
+       use the same radius for every center. A scalar is stored on the device of `centers`, so `fit.setNeighborFilter(
        centers, 0.1)` also works with CUDA centers.
      - `nf` is the weighting scheme, among the `pyponca.Filters` listed below.
+     - `k` is the number of neighbors: a 1D integer array of shape `(M,)` stored on the device of `centers`
+       (converted to `int32` if needed), or an integer (python or NumPy, or an array of shape `(1,)`) to use the same
+       number for every center.
      - `normals` is an array of shape `(M, D)` holding one normal per center. It is only used by the CNC methods,
        see below.
+
+    The neighbors of a center are its `k` nearest points when `k` is given, and the points within `radius`
+    otherwise. Only the following configurations are valid, others raise a `ValueError` (at the latest in `compute`,
+    as the rules depend on the neighbor filter of the method):
+    | Filter                                       | `radius` only           | `k` only | `k` and `radius`                       |
+    |----------------------------------------------|-------------------------|----------|----------------------------------------|
+    | weights neighbors with a scale (see below)   | points within `radius`  | invalid  | `k` nearest points, weighted by the filter with `radius` |
+    | `NO_WEIGHT`                                  | points within `radius`  | `k` nearest points | invalid (`radius` would be ignored) |
+
+    `SMOOTH_WEIGHT`, `CONSTANT_WEIGHT` and the filters of the CNC methods weight neighbors with a scale (see
+    Ponca::ProvidesScale): they always require `radius`, and ignore the `k` nearest points that are further than
+    `radius`. Finding the `k` nearest points requires computing on a `KDTree`, and `k` must lie in
+    \f$[1, \min(128, n)]\f$, where \f$n\f$ is the number of samples of the tree.
 
     | Filter                            | C++ equivalent                                                 |
     |-----------------------------------|----------------------------------------------------------------|
@@ -229,7 +248,8 @@ namespace Ponca
     `SMOOTH_WEIGHT` and `CONSTANT_WEIGHT` ignore points outside of the ball and express positions relative to the
     center. `NO_WEIGHT` gives a weight of \f$1\f$ to every point it is given and keeps global coordinates: with a raw
     `PointCloud`, all the points of the cloud are then used, while with a `KDTree` only the points within the radius
-    are.
+    (or the `k` nearest points) are. `NO_WEIGHT` does not provide a scale, so methods relying on it (those using
+    Ponca::GLSParam: `APSS`, `UnorientedAPSS`, `ASO`) are not available with this filter.
 
     CNC methods ignore `nf` and always use the equivalent of `CONSTANT_WEIGHT`. They also require `normals`, the
     expected surface normal at each center, which their curvature estimation relies on. Every other method ignores

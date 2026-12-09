@@ -10,6 +10,8 @@ This Source Code Form is subject to the terms of the Mozilla Public
 #include <Ponca/Ponca>
 #include <type_traits>
 
+#include "DeviceUtils.h"
+
 namespace nb = nanobind;
 
 /**
@@ -108,15 +110,6 @@ inline auto PyVectorVectorArrayIndex(const PyVectorVectorArray<Point>& array, un
  * \brief Shortcut to nb capsule for standard deletter
  */
 template <typename T>
-inline nb::capsule PyStandardDeleter(T* p)
-{
-    return nb::capsule(p, [](void* p) noexcept { delete reinterpret_cast<T*>(p); });
-}
-
-/**
- * \brief Shortcut to nb capsule for standard deletter
- */
-template <typename T>
 inline nb::capsule PyArrayDeleter(T* p)
 {
     return nb::capsule(p, [](void* p) noexcept { delete[] reinterpret_cast<T*>(p); });
@@ -162,19 +155,23 @@ auto broadcastArrayTo(const Array& array, const std::array<size_t, N>& targetSha
 /**
  * \brief Broadcast a scalar to an array of the desired shape
  *
- * This function allocates a new single scalar.
+ * This function allocates a new single scalar, on the given device.
  *
  * \tparam T Scalar type (not used, here for compatibility)
  * \tparam N Number of dimensions
  *
  * \param t The scalar to boradcast
  * \param targetShape The target shape
+ * \param device Device type the scalar is stored on, which must match nanobind.
+ * \param deviceId Index of the device
  */
 template <typename T, size_t N>
-auto broadcastTo(const T& t, const std::array<size_t, N>& targetShape)
+auto broadcastTo(const T& t, const std::array<size_t, N>& targetShape, int device = nb::device::cpu::value,
+                 int deviceId = 0)
 {
-    T* newdata = new T(t);
-    return nb::ndarray<T>(newdata, N, targetShape.data(), PyStandardDeleter(newdata),
-                          std::array<std::int64_t, N>{}.data(), nb::dtype<T>(), nb::device::cpu());
+    T* newdata = static_cast<T*>(AllocateBytes(sizeof(T), device, deviceId));
+    CopyBytes(newdata, device, &t, nb::device::cpu::value, sizeof(T));
+    return nb::ndarray<T>(newdata, N, targetShape.data(), MakeOwner(newdata, device),
+                          std::array<std::int64_t, N>{}.data(), nb::dtype<T>(), device, deviceId);
 }
 

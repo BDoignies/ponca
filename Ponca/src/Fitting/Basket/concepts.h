@@ -40,11 +40,12 @@ namespace Ponca
     ///
     /// This concept is implemented by BasketUnitBase, which is set by default in the Basket.
     template <typename T>
-    concept ProvidesBasketUnitBase = ProvidesNeighborhoodStatistics<T> && ProvidesCommonTypes<T> && ProvidesComputeState<T> && requires(T t, const T ct) {
-        typename T::NeighborFilter;
-        { t.setNeighborFilter(typename T::NeighborFilter{}) } -> std::same_as<bool>;
-        { ct.getNeighborFilter() } -> std::convertible_to<typename T::NeighborFilter>;
-    };
+    concept ProvidesBasketUnitBase = ProvidesNeighborhoodStatistics<T> && ProvidesCommonTypes<T> &&
+                                     ProvidesComputeState<T> && requires(T t, const T ct) {
+                                         typename T::NeighborFilter;
+                                         { t.setNeighborFilter(typename T::NeighborFilter{}) } -> std::same_as<bool>;
+                                         { ct.getNeighborFilter() } -> std::convertible_to<typename T::NeighborFilter>;
+                                     };
 
     /// \brief This concept ensures that the default types and accessors in a BasketDiff are well-formed
     ///

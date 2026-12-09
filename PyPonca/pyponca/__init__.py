@@ -178,6 +178,7 @@ def __initComputeObject(self, name: str):
     self._pos = None
     self._radius = None
     self._normal = None
+    self._k = None
 
 # Creates the object
 def __createComputeObject(self, data):
@@ -192,13 +193,40 @@ def __createComputeObject(self, data):
             raise NotImplementedError(f"Compute object {self.name} do not have a specialization for {data._mangledName + str(self.nf)} point clouds")
 
     return _pyponca.__dict__[clsname]()
-    
+
+def __checkKnnBounds(k, tree):
+    """
+        Checks that each number of neighbors is in [1, min(maximum knn size, number of samples of the tree)]
+    """
+    upper = min(tree.maxKNN, tree.sampleCount)
+    if isinstance(k, int):
+        lower, higher = int(k), int(k)
+    elif len(k) == 0:
+        return
+    else:
+        # min and max are provided by numpy, torch, cupy...
+        lower, higher = int(k.min()), int(k.max())
+
+    if lower < 1 or higher > upper:
+        raise ValueError(f"k must be in [1, {upper}] (maximum size of a knn query, and number of samples of the "
+                         f"kdtree), got values in [{lower}, {higher}]")
+
 def __dispatchCompute(self, data, backend = _backend._UNSET):
     """
         Dispatch the attach function to the correct class
+
+        data: a KDTree, a PointCloud or a raw (N, D) array. k nearest neighbors queries (k given to
+        setNeighborFilter) require a KDTree.
     """
+    if self._pos is None:
+        raise RuntimeError("setNeighborFilter must be called before compute")
+
     if isinstance(data, KDTree):
-        pass
+        if self._k is not None:
+            __checkKnnBounds(self._k, data)
+    elif self._k is not None:
+        raise ValueError("k nearest neighbors queries (k given to setNeighborFilter) require a KDTree, "
+                         f"got {type(data).__name__}")
     elif not isinstance(data, PointCloud):
         # Convert array to pointcloud !
         data = PointCloud(data)
@@ -215,25 +243,29 @@ def __dispatchCompute(self, data, backend = _backend._UNSET):
     for computation in self._computationList:
         self.object.addComputation(*computation)
 
-    self.object.setNeighborFilter(self._pos, self._radius, self._normal)
+    self.object.setNeighborFilter(self._pos, self._radius, self._k, self._normal)
     raw = self.object.compute(data.object)
     return ComputationResults([_backend.convert(r, outputBackend) for r in raw.results],
                                _backend.convert(raw.fitStatus, outputBackend))
 
-def __dispatchSetNeighborFilter(self, pos, radius, nf = Filters.SMOOTH_WEIGHT, normals = None):
+def __dispatchSetNeighborFilter(self, centers, radius = None, nf = Filters.SMOOTH_WEIGHT, *, k = None, normals = None):
     """
         Dispatch the setNeighborFilter call. Also accept the neighbor filter
         as input
     """
+    if radius is None and k is None:
+        raise ValueError("Either a radius or a number of neighbors (k) must be given")
+
     # Stores information for further dispatch
     # We leave the __dispatchCompute function the responsibility
     # of calling setNeighborFilter, which saves codes as we do not
     # know yet if the underlying object will support these parameters
-    self.nf = nf
+    self.nf = Filters(nf)
 
-    self._pos = pos
+    self._pos = centers
     self._radius = radius
     self._normal = normals
+    self._k = k
 
 
 def __dispatchAddComputation(self, id, input = None):
