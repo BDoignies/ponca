@@ -41,6 +41,7 @@ inline constexpr bool SupportsDevice = decltype(DeviceCompatibility(static_cast<
 enum class Computation
 {
     NONE,
+    NEIGHBORHOOD_STATISTICS,
     MEAN_POSITION,
     MEAN_NORMAL,
     POTENTIAL,
@@ -62,6 +63,7 @@ void RegisterComputations(nanobind::module_& m)
 {
     nb::enum_<Computation>(m, "Computation")
         .value("NONE", Computation::NONE)
+        .value("NEIGHBORHOOD_STATISTICS", Computation::NEIGHBORHOOD_STATISTICS)
         .value("MEAN_POSITION", Computation::MEAN_POSITION)
         .value("MEAN_NORMAL", Computation::MEAN_NORMAL)
         .value("POTENTIAL", Computation::POTENTIAL)
@@ -100,6 +102,12 @@ inline std::vector<size_t> ComputeOutputDimension(Computation id, const nb::ndar
     {
     case Computation::NONE:
         return std::vector<size_t>{0, 0};
+    case Computation::NEIGHBORHOOD_STATISTICS:
+        if constexpr (Ponca::ProvidesNeighborhoodStatistics<CO>)
+        {
+            return ComputeVectorDimGroup<Point, Scalar, Scalar>(array);
+        }
+        break;
     case Computation::MEAN_POSITION:
         if constexpr (Ponca::ProvidesMeanPosition<CO>)
         {
@@ -223,6 +231,13 @@ PONCA_MULTIARCH inline void ExtractComputation(size_t id, CO& object, size_t i, 
     switch (computation)
     {
     case Computation::NONE:
+        break;
+    case Computation::NEIGHBORHOOD_STATISTICS:
+        if constexpr (Ponca::ProvidesNeighborhoodStatistics<CO>)
+        {
+            Write(base + 0 * out.stride[1], object.getNumNeighbors());
+            Write(base + 1 * out.stride[1], object.getWeightSum());
+        }
         break;
     case Computation::MEAN_POSITION:
         if constexpr (Ponca::ProvidesMeanPosition<CO>)

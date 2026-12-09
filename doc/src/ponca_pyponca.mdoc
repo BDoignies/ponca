@@ -176,7 +176,7 @@ namespace Ponca
 
     | Name                                      | Dimension  | Description                                                     |
     |---------------------------------------    |------------|-----------------------------------------------------------------|
-    | `DryFit`                                  | 2D, 3D     | Does nothing, mostly useful for testing                         |
+    | `DryFit`                                  | 2D, 3D     | Only traverse neighborhoods, useful for testing and statistics  |
     | `MeanPosition`                            | 2D, 3D     | Weighted mean position of the neighborhood                      |
     | `MeanNormal`                              | 2D, 3D     | Weighted mean normal of the neighborhood                        |
     | `CovarianceLineFit`                       | 2D, 3D     | Line fitted using the covariance of positions                   |
@@ -243,6 +243,7 @@ namespace Ponca
     | Computation                 | Input      | Output shape     | Content                                                                  |
     |-----------------------------|------------|------------------|--------------------------------------------------------------------------|
     | `NONE`                      | None       | `(M, 0)`         | Nothing, only performs the fits, mostly useful for testing               |
+    | `NEIGHBORHOOD_STATISTICS`   | None       | `(M, 2)`         | Statistics of the neighborhood (nb neighbors, weight sum)                |
     | `MEAN_POSITION`             | None       | `(M, D)`         | Weighted barycenter of the neighborhood                                  |
     | `MEAN_NORMAL`               | None       | `(M, D)`         | Weighted mean normal of the neighborhood                                 |
     | `POTENTIAL`                 | Optional   | `(M,)`           | Value of the fitted scalar field for all the centers, or for the set of coordinates given as argument (if any) |

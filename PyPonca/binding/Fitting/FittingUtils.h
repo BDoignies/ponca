@@ -120,7 +120,7 @@ PONCA_MULTIARCH void Write(Scalar* out, const T& object, int64_t strideX = 1, in
 {
     // Note: There is no warp divergence here. As the result type of the computation will
     // be the same for every thread.
-    if constexpr (std::is_floating_point_v<T>)
+    if constexpr (std::is_floating_point_v<T> || std::is_integral_v<T>)
     {
         *out = object;
     }
