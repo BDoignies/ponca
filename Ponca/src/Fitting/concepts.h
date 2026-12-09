@@ -6,6 +6,11 @@
 namespace Ponca
 {
     template <typename T>
+    concept ProvidesNeighborhoodStatistics = requires(const T ct) {
+        { ct.getWeightSum() } -> std::same_as<typename T::Scalar>;
+        { ct.getNumNeighbors() } -> std::integral;
+    };
+    template <typename T>
     concept ProvidesProjectionOperator = requires(T t, const T ct, typename T::VectorType v, typename T::Scalar s) {
         ct.projectionOperator();
 
