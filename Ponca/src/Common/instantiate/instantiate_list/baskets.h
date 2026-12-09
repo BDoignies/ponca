@@ -49,11 +49,16 @@ _PONCA_BASKET_X("MongePatchRestrictedFit", "Provides curvature estimation withou
 
 #if _D == 2 || _D == 3
 _PONCA_BASKET_X("CovariancePlaneFit", "", Basket<_P, _NF, CovariancePlaneFit>)
+// GLSParam requires a filter providing a scale
+#    if defined(_NFScale)
 _PONCA_BASKET_X("SphereFit", "", Basket<_P, _NF, SphereFit, GLSParam>)
+#    endif
 #    if defined(_Normal)
 _PONCA_BASKET_X("MeanPlaneFit", "", Basket<_P, _NF, MeanPlaneFit>)
+#        if defined(_NFScale)
 _PONCA_BASKET_X("OrientedSphereFit", "AKA Algebraic Point Set Surfaces (APSS)",
                 Basket<_P, _NF, OrientedSphereFit, GLSParam>)
 _PONCA_BASKET_X("UnorientedSphereFit", "AKA", Basket<_P, _NF, UnorientedSphereFit, GLSParam>)
+#        endif
 #    endif
 #endif

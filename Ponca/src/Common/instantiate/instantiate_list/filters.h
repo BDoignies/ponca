@@ -6,13 +6,17 @@
 
 #if defined(_PONCA_INSTANTIATE_SMOOTHWEIGHT) || defined(_PONCA_INSTANTIATE_ALL) || defined(_PONCA_INSTANTIATE_DEFAULT)
 #    define _NF DistWeightFilter<_P, SmoothWeightKernel<_S>>
+#    define _NFScale // The filter provides a scale (see Ponca::ProvidesScale)
 #    include "baskets.h"
+#    undef _NFScale
 #    undef _NF
 #endif
 
 #if defined(_PONCA_INSTANTIATE_CONSTANTWEIGHT) || defined(_PONCA_INSTANTIATE_ALL)
 #    define _NF DistWeightFilter<_P, ConstantWeightKernel<_S>>
+#    define _NFScale // The filter provides a scale (see Ponca::ProvidesScale)
 #    include "baskets.h"
+#    undef _NFScale
 #    undef _NF
 #endif
 

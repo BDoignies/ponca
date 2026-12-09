@@ -72,6 +72,31 @@ namespace Ponca
     DECLARE_FACTORY_CONCEPT(TangentPlaneBasis)
     DECLARE_FACTORY_CONCEPT(MeanCurvature)
 
+    /**
+     * \brief Concatenation of two tuple types
+     */
+    template <typename A, typename B>
+    struct FactoryEntriesConcat;
+
+    template <typename... As, typename... Bs>
+    struct FactoryEntriesConcat<std::tuple<As...>, std::tuple<Bs...>>
+    {
+        using type = std::tuple<As..., Bs...>;
+    };
+
+    /**
+     * \brief Entries of List, followed by the entries of ScaleList if the neighbor filter NF provides a scale
+     *
+     * Entries are only named, not instantiated: those of ScaleList may be ill-formed when NF does not provide
+     * a scale.
+     *
+     */
+    template <typename NF, typename List, typename ScaleList>
+    struct FactoryEntriesForFilter
+        : FactoryEntriesConcat<List, std::conditional_t<ProvidesScale<NF>, ScaleList, std::tuple<>>>
+    {
+    };
+
     // We disable format here in order to better align lists items
     // clang-format off
     template<typename P, typename NF, int DerType>
@@ -82,7 +107,13 @@ namespace Ponca
         FactoryEntry<"CovarianceLineFit" , Basket<P, NF, CovarianceLineFit>>,
         FactoryEntry<"CovariancePlaneFit", Basket<P, NF, CovariancePlaneFit>>,
         FactoryEntry<"SphereFit"         , Basket<P, NF, SphereFit>>, 
-        FactoryEntry<"MeanPlaneFit"      , Basket<P, NF, MeanPlaneFit>>,
+        FactoryEntry<"MeanPlaneFit"      , Basket<P, NF, MeanPlaneFit>>
+    >;
+
+    // Entries requiring a neighbor filter that provides a scale (see ProvidesScale), as GLSParam does.
+    // They are only added to factories of such filters (see Factory).
+    template<typename P, typename NF, int DerType>
+    using FactoryGenericScaleList = std::tuple<
         FactoryEntry<"APSS"              , Basket<P, NF, OrientedSphereFit, GLSParam>>
 #ifndef __CUDACC__
         , FactoryEntry<"UnorientedAPSS"   , Basket<P, NF, UnorientedSphereFit, GLSParam>>
@@ -102,9 +133,10 @@ namespace Ponca
         >
     >;
 
+    // Requires a neighbor filter that provides a scale, see FactoryGenericScaleList
     template<typename P, typename NF, int DerType>
-    using Factory3DSpaceDerivatives = internal::Factory::tuple_cat_t<
-        Factory3DList<P, NF, DerType>,
+    using Factory3DScaleSpaceDerivatives = internal::Factory::tuple_cat_t<
+        FactoryGenericScaleList<P, NF, DerType>,
         std::tuple<
             FactoryEntry<"ASO"               , BasketDiff<Basket<P, NF, OrientedSphereFit, GLSParam>,DerType,
                                                 OrientedSphereDer, MlsSphereFitDer,

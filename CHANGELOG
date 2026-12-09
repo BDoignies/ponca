@@ -18,6 +18,7 @@ Current head (v.2.0.alpha4 RC)
     - [fitting] AlgebraicSphere parameters are now protected but expose a function instead (#359)
     - [common] Add relaxed isApprox checks (#359)
     - [fitting] Add HRBF fits (#348, #363)
+    - [fitting] Add ProvidesScales concept (#347)
     - [pyponca] New python binding of Ponca, with OpenMP and CUDA support (#347)
 
 - Bug-fixes and code improvements

@@ -10,7 +10,7 @@
 #include "../concepts.h"
 
 //! [example_requirements]
-#define GLS_PARAM_REQUIREMENTS ProvidesAlgebraicSphere<T>
+#define GLS_PARAM_REQUIREMENTS ProvidesAlgebraicSphere<T>&& ProvidesScale<_NFilter>
 //! [example_requirements]
 
 #define GLS_DER_REQUIREMENTS ProvidesAlgebraicSphere<T>&& ProvidesImplicitPrimitiveDerivative<T>&& ProvidesGLSParam<T>
@@ -24,12 +24,7 @@ namespace Ponca
 
         Method published in \cite Mellado:2012:GLS
 
-        This class assumes that the WeightFunc defines the accessor
-        \code
-            w.evalScale();
-        \endcode
-        in order to access to the evaluation scale, needed to compute the
-        scale invariant GLS reparametrization (all *_normalized methods).
+        This class requires the neighbor filter to provide an evaluation scale (see ProvidesScale).
 
         Computed values:
         - tau(), eta() and kappa(): the GLS descriptor
@@ -39,7 +34,7 @@ namespace Ponca
         \f$ \left[ \frac{\tau}{t} \; \eta \; t\kappa \right]\f$
 
         Requirements:
-        \verbatim ProvidesAlgebraicSphere \endverbatim
+        \verbatim ProvidesAlgebraicSphere, ProvidesScale (on the neighbor filter) \endverbatim
         Respects:
         \verbatim ProvidesGLSParam \endverbatim
     */

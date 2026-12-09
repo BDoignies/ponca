@@ -31,6 +31,12 @@ namespace Ponca
         { ct.scaleSpaced2w(v, d) } -> std::convertible_to<typename T::VectorType>;
     };
 
+    /// \brief Filters that weight neighbors according to an evaluation scale, which they give access to
+    template <typename T>
+    concept ProvidesScale = requires(const T ct) {
+        { ct.evalScale() } -> std::convertible_to<typename T::Scalar>;
+    };
+
     template <typename T>
     concept ProvidesNeighborhoodFilter = ProvidesCommonTypes<T> && IsNeighborhoodFilter<typename T::NeighborFilter> &&
                                          IsNeighborhoodFrame<typename T::NeighborFilter> && requires(T t, const T ct) {

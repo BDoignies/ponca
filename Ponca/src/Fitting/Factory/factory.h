@@ -226,7 +226,9 @@ namespace Ponca
      * \tparam DerType Derivative Type
      */
     template <typename P, typename NF, DiffType DerType>
-    struct Factory : public internal::FactoryBase<FactoryGenericList<P, NF, DerType>>
+    struct Factory
+        : public internal::FactoryBase<typename FactoryEntriesForFilter<NF, FactoryGenericList<P, NF, DerType>,
+                                                                        FactoryGenericScaleList<P, NF, DerType>>::type>
     {
     };
 
@@ -241,7 +243,9 @@ namespace Ponca
      */
     template <typename P, typename NF, DiffType DerType>
         requires Is3D<P>
-    struct Factory<P, NF, DerType> : public internal::FactoryBase<Factory3DList<P, NF, DerType>>
+    struct Factory<P, NF, DerType>
+        : public internal::FactoryBase<typename FactoryEntriesForFilter<NF, Factory3DList<P, NF, DerType>,
+                                                                        FactoryGenericScaleList<P, NF, DerType>>::type>
     {
     };
 
@@ -256,7 +260,9 @@ namespace Ponca
      */
     template <typename P, typename NF, DiffType DerType>
         requires Is3D<P> && (bool(DerType & DiffType::FitSpaceDer))
-    struct Factory<P, NF, DerType> : public internal::FactoryBase<Factory3DSpaceDerivatives<P, NF, DerType>>
+    struct Factory<P, NF, DerType>
+        : public internal::FactoryBase<typename FactoryEntriesForFilter<
+              NF, Factory3DList<P, NF, DerType>, Factory3DScaleSpaceDerivatives<P, NF, DerType>>::type>
     {
     };
 } // namespace Ponca
