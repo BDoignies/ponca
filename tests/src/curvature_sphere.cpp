@@ -6,87 +6,112 @@
 
 /*!
  * \file tests/src/curvature_sphere.cpp
- * \brief Test validity of curvature estimator for sphere
+ * \brief Test that the curvature estimators recover the curvature of a sphere
  */
-
-#define FITTING_FAILED false
 
 #include "../common/testing.h"
 #include "../common/testUtils.h"
+#include "../split_test_helper.h"
 
+#include <Ponca/Fitting>
+#include <Ponca/SpatialPartitioning>
+
+#include <algorithm>
 #include <vector>
 
 using namespace std;
-using namespace Grenaille;
+using namespace Ponca;
 
-template <typename DataPoint, typename Fit>
-void testFunction(bool _bAddPositionNoise = false, bool _bAddNormalNoise = false)
+/// Returns the normal used by the estimator at the evaluation point, or the input normal when not available
+template <typename Fit, typename DataPoint>
+typename DataPoint::VectorType estimatorNormal(const Fit& fit, const DataPoint& evalPoint)
 {
-    // Define related structure
+    if constexpr (ProvidesTangentPlaneBasis<Fit>)
+        return fit.tangentPlaneBasis().tangentPlaneBasisMat().row(0).transpose();
+    else if constexpr (ProvidesImplicitPrimitive<Fit>)
+        return fit.implicitPrimitive().primitiveGradient(evalPoint.pos()).normalized();
+    else
+        return evalPoint.normal();
+}
+
+/*!
+ * \brief Sample a sphere and check the curvatures estimated by Fit at random points
+ *
+ * \param _bAddNoise Add noise on both positions and normals
+ * \param _bUnoriented Randomly flip input normals (for estimators that do not rely on normal orientation)
+ */
+template <typename DataPoint, typename Fit>
+void testFunction(bool _bAddNoise = false, bool _bUnoriented = false)
+{
     using Scalar     = typename DataPoint::Scalar;
     using VectorType = typename DataPoint::VectorType;
 
-    // generate sampled plane
-    int nbPoints = Eigen::internal::random<int>(10000, 50000);
+    const int nbPoints      = Eigen::internal::random<int>(10000, 20000);
+    const Scalar radius     = Eigen::internal::random<Scalar>(1, 10);
+    const VectorType center = VectorType::Random() * Eigen::internal::random<Scalar>(1, 100);
+    const Scalar scale      = Scalar(0.3) * radius;
 
-    Scalar radius = Eigen::internal::random<Scalar>(1, 10);
-    //    Scalar curvature = Scalar(1.)/radius;
+    vector<DataPoint> points(nbPoints);
+    for (auto& p : points)
+        p = getPointOnSphere<DataPoint>(radius, center, _bAddNoise, _bAddNoise, _bUnoriented);
 
-    VectorType center = VectorType::Random() * Eigen::internal::random<Scalar>(1, 10000);
+    KdTreeDense<DataPoint> tree(points);
 
-    Scalar analysisScale = Eigen::internal::random<Scalar>(0.3, std::sqrt(2.f)) * radius;
+    // Loose bounds, shared by all methods
+    const Scalar curvatureEpsilon = Scalar(0.5);  // relative error on curvature values: |k - s/r| * r
+    const Scalar directionEpsilon = Scalar(0.1);  // principal directions vs. sphere normal and each other: |d . n|
+    const Scalar frameEpsilon     = Scalar(1e-3); // principal directions: unit, in the estimator tangent plane
 
-    Scalar epsilon = testEpsilon<Scalar>();
-
-    vector<DataPoint> vectorPoints(nbPoints);
-
-    for (unsigned int i = 0; i < vectorPoints.size(); ++i)
+    const int nbTests = QUICK_TESTS ? 1 : 20;
+    for (int test = 0; test < nbTests; ++test)
     {
-        vectorPoints[i] = getPointOnSphere<DataPoint>(radius, center, _bAddPositionNoise, _bAddNormalNoise);
-    }
+        const int i                = Eigen::internal::random<int>(0, nbPoints - 1);
+        const DataPoint& evalPoint = points[i];
 
-    // Quick testing is requested for coverage
-    int size = QUICK_TESTS ? 1 : int(vectorPoints.size());
-
-    // Test for each point if principal curvature values are equal to the radius
-#pragma omp parallel for
-    for (int i = 0; i < size; i += 10)
-    {
-        epsilon = testEpsilon<Scalar>();
-        if (_bAddPositionNoise) // relax a bit the testing threshold
-            epsilon = Scalar(0.001 * MAX_NOISE);
-
-        epsilon = 0.25; // large threshold
+        // Neighbors sorted by distance (required by the hexagram triangle generation of CNC)
+        vector<int> neighbors{i};
+        for (int j : tree.rangeNeighbors(i, scale))
+            neighbors.push_back(j);
+        std::sort(neighbors.begin() + 1, neighbors.end(), [&](int a, int b) {
+            return (points[a].pos() - evalPoint.pos()).squaredNorm() <
+                   (points[b].pos() - evalPoint.pos()).squaredNorm();
+        });
 
         Fit fit;
-        fit.setNeighborFilter({vectorPoints[i].pos(), analysisScale});
-        fit.compute(vectorPoints);
+        (void)fit.setNeighborFilter({evalPoint, scale});
+        VERIFY(fit.computeWithIds(neighbors, points) == STABLE);
 
-        if (fit.isStable())
+        // Expected curvature, signed according to the orientation of the estimator's normal
+        const VectorType trueNormal = (evalPoint.pos() - center).normalized();
+        const VectorType normal     = estimatorNormal(fit, evalPoint);
+        const Scalar k              = (normal.dot(trueNormal) > Scalar(0) ? Scalar(1) : Scalar(-1)) / radius;
+
+        VERIFY(std::abs(fit.kMean() - k) * radius < curvatureEpsilon);
+
+        if constexpr (ProvidesPrincipalCurvatures<Fit>)
         {
-            // Check if principal curvature values are equal to the inverse radius
-            //            VERIFY( Eigen::internal::isMuchSmallerThan(std::abs(fit.kmin()-curvature), Scalar(1.),
-            //            epsilon) ); VERIFY( Eigen::internal::isMuchSmallerThan(std::abs(fit.kmax()-curvature),
-            //            Scalar(1.), epsilon) );
+            const auto& tensor = fit.curvatureTensor();
 
-            // Check if principal curvature directions are tangent to the sphere
-            VectorType normal = (vectorPoints[i].pos() - center).normalized();
+            VERIFY(tensor.kmin() <= tensor.kmax());
+            VERIFY(std::abs(tensor.kmin() - k) * radius < curvatureEpsilon);
+            VERIFY(std::abs(tensor.kmax() - k) * radius < curvatureEpsilon);
 
-            if (!Eigen::internal::isMuchSmallerThan(std::abs(fit.kminDirection().dot(normal)), Scalar(1.), epsilon) ||
-                !Eigen::internal::isMuchSmallerThan(std::abs(fit.kmaxDirection().dot(normal)), Scalar(1.), epsilon))
-            {
-                Scalar dot1 = std::abs(fit.kminDirection().dot(normal));
-                Scalar dot2 = std::abs(fit.kmaxDirection().dot(normal));
-                cout << "dot1 = " << dot1 << endl;
-                cout << "dot2 = " << dot2 << endl;
-            }
+            // sqrt(K) is the geometric mean of |kmin| and |kmax|: same bound as the curvature values
+            VERIFY(tensor.GaussianCurvature() > Scalar(0));
+            VERIFY(std::abs(std::sqrt(tensor.GaussianCurvature()) * radius - Scalar(1)) < curvatureEpsilon);
 
-            VERIFY(Eigen::internal::isMuchSmallerThan(std::abs(fit.kminDirection().dot(normal)), Scalar(1.), epsilon));
-            VERIFY(Eigen::internal::isMuchSmallerThan(std::abs(fit.kmaxDirection().dot(normal)), Scalar(1.), epsilon));
-        }
-        else
-        {
-            VERIFY(FITTING_FAILED);
+            const VectorType dmin = tensor.kminDirection();
+            const VectorType dmax = tensor.kmaxDirection();
+            VERIFY(std::abs(dmin.norm() - Scalar(1)) < frameEpsilon);
+            VERIFY(std::abs(dmax.norm() - Scalar(1)) < frameEpsilon);
+            VERIFY(std::abs(dmin.dot(normal)) < frameEpsilon);
+            VERIFY(std::abs(dmax.dot(normal)) < frameEpsilon);
+
+            // At umbilic points, the eigenvectors of a non-symmetric Weingarten map (eg. -I^{-1}II of a height field)
+            // can be far from orthogonal: only a loose bound is used
+            VERIFY(std::abs(dmin.dot(dmax)) < directionEpsilon);
+            VERIFY(std::abs(dmin.dot(trueNormal)) < directionEpsilon);
+            VERIFY(std::abs(dmax.dot(trueNormal)) < directionEpsilon);
         }
     }
 }
@@ -94,39 +119,65 @@ void testFunction(bool _bAddPositionNoise = false, bool _bAddNormalNoise = false
 template <typename Scalar, int Dim>
 void callSubTests()
 {
-    typedef PointPositionNormal<Scalar, Dim> Point;
+    using Point = PointPositionNormal<Scalar, Dim>;
 
-    typedef DistWeightFilter<Point, SmoothWeightKernel<Scalar>> WeightSmoothFunc;
-    typedef DistWeightFilter<Point, ConstantWeightKernel<Scalar>> WeightConstantFunc;
+    using WeightSmoothFunc   = DistWeightFilter<Point, SmoothWeightKernel<Scalar>>;
+    using WeightConstantFunc = DistWeightFilter<Point, ConstantWeightKernel<Scalar>>;
 
-    typedef Basket<Point, WeightSmoothFunc, CompactPlane, CovariancePlaneFit, NormalCovarianceCurvature>
-        FitSmoothNormalCovariance;
-    typedef Basket<Point, WeightConstantFunc, CompactPlane, CovariancePlaneFit, NormalCovarianceCurvature>
-        FitConstantNormalCovariance;
-    typedef Basket<Point, WeightSmoothFunc, CompactPlane, CovariancePlaneFit, ProjectedNormalCovarianceCurvature>
-        FitSmoothProjectedNormalCovariance;
-    typedef Basket<Point, WeightConstantFunc, CompactPlane, CovariancePlaneFit, ProjectedNormalCovarianceCurvature>
-        FitConstantProjectedNormalCovariance;
+    // Algebraic sphere fits: mean curvature only
+    using FitOrientedSphere   = Basket<Point, WeightSmoothFunc, OrientedSphereFit>;
+    using FitUnorientedSphere = Basket<Point, WeightSmoothFunc, UnorientedSphereFit>;
+    using FitSphere           = Basket<Point, WeightSmoothFunc, SphereFit>;
 
-    cout << "Testing with perfect sphere..." << endl;
-    for (int i = 0; i < g_repeat; ++i)
+    // Weingarten map from the spatial derivatives of the normal field
+    using FitAPSS = BasketDiff<FitOrientedSphere, FitSpaceDer, OrientedSphereDer, NormalDerivativeWeingartenEstimator,
+                               WeingartenCurvatureEstimatorDer>;
+    using FitASO  = BasketDiff<FitOrientedSphere, FitSpaceDer, OrientedSphereDer, MlsSphereFitDer,
+                               NormalDerivativeWeingartenEstimator, WeingartenCurvatureEstimatorDer>;
+    using FitCovariancePlaneDer =
+        BasketDiff<Basket<Point, WeightSmoothFunc, CovariancePlaneFit>, FitSpaceDer, CovariancePlaneDer,
+                   NormalDerivativeWeingartenEstimator, WeingartenCurvatureEstimatorDer>;
+
+    // Weingarten map from the fundamental forms of a height field
+    using FitMongeSmooth             = Basket<Point, WeightSmoothFunc, MongePatchQuadraticFit>;
+    using FitMongeConstant           = Basket<Point, WeightConstantFunc, MongePatchQuadraticFit>;
+    using FitMongeRestrictedSmooth   = Basket<Point, WeightSmoothFunc, MongePatchRestrictedQuadraticFit>;
+    using FitMongeRestrictedConstant = Basket<Point, WeightConstantFunc, MongePatchRestrictedQuadraticFit>;
+    using FitWaveJetSmooth           = Basket<Point, WeightSmoothFunc, WaveJet>;
+    using FitWaveJetConstant         = Basket<Point, WeightConstantFunc, WaveJet>;
+    using FitOrientedWaveJet         = Basket<Point, WeightSmoothFunc, OrientedWaveJet>;
+
+    // CNC
+    using FitCNCIndependent = CNC<Point, IndependentGeneration>;
+    using FitCNCUniform     = CNC<Point, UniformGeneration>;
+    using FitCNCHexagram    = CNC<Point, HexagramGeneration>;
+    using FitCNCAvgHexagram = CNC<Point, AvgHexagramGeneration>;
+
+    for (const bool noise : {false, true})
     {
-        CALL_SUBTEST((testFunction<Point, FitSmoothNormalCovariance>()));
-        CALL_SUBTEST((testFunction<Point, FitConstantNormalCovariance>()));
-        CALL_SUBTEST((testFunction<Point, FitSmoothProjectedNormalCovariance>()));
-        CALL_SUBTEST((testFunction<Point, FitConstantProjectedNormalCovariance>()));
+        cout << (noise ? "Testing with noisy sphere..." : "Testing with perfect sphere...") << endl;
+        for (int i = 0; i < g_repeat; ++i)
+        {
+            CALL_SUBTEST((testFunction<Point, FitOrientedSphere>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitUnorientedSphere>(noise, true)));
+            CALL_SUBTEST((testFunction<Point, FitSphere>(noise, true)));
+            CALL_SUBTEST((testFunction<Point, FitAPSS>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitASO>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitCovariancePlaneDer>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitMongeSmooth>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitMongeConstant>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitMongeRestrictedSmooth>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitMongeRestrictedConstant>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitWaveJetSmooth>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitWaveJetConstant>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitOrientedWaveJet>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitCNCIndependent>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitCNCUniform>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitCNCHexagram>(noise)));
+            CALL_SUBTEST((testFunction<Point, FitCNCAvgHexagram>(noise)));
+        }
+        cout << "Ok!" << endl;
     }
-    cout << "Ok..." << endl;
-
-    //    cout << "Testing with noisy sphere..." << endl;
-    //    for(int i = 0; i < g_repeat; ++i)
-    //    {
-    //        CALL_SUBTEST(( testFunction<Point, FitSmoothNormalCovariance>(true, true) ));
-    //        CALL_SUBTEST(( testFunction<Point, FitConstantNormalCovariance>(true, true) ));
-    //        CALL_SUBTEST(( testFunction<Point, FitSmoothProjectedNormalCovariance>(true, true) ));
-    //        CALL_SUBTEST(( testFunction<Point, FitConstantProjectedNormalCovariance>(true, true) ));
-    //    }
-    //    cout << "Ok..." << endl;
 }
 
 int main(int argc, char** argv)
@@ -136,9 +187,10 @@ int main(int argc, char** argv)
         return EXIT_FAILURE;
     }
 
-    cout << "Test curvature estimation..." << endl;
-
-    callSubTests<float, 3>();
-    callSubTests<double, 3>();
-    callSubTests<long double, 3>();
+    cout << "Test curvature estimation on spheres with float" << endl;
+    CALL_SUBTEST_1((callSubTests<float, 3>()));
+    cout << "Test curvature estimation on spheres with double" << endl;
+    CALL_SUBTEST_2((callSubTests<double, 3>()));
+    cout << "Test curvature estimation on spheres with long double" << endl;
+    CALL_SUBTEST_3((callSubTests<long double, 3>()));
 }

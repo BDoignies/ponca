@@ -9,6 +9,13 @@ Current head (TOOD)
     - [fitting] Add WaveJet fits [Bérazi 2018] (#xxx)
     - [fitting] FundamentalFormWeingartenEstimator curvature are now consistent with other estimatores (positive for outward normals on sphere) (#xxx)
 
+- Tests
+    - [fitting] Rewrite of old curvature_sphere tests (#xxx)
+
+- Bug-fixes and code improvements
+    - [fitting] Fix cancellation issues in EigenSolver2x2 (#xxx)
+
+
 --------------------------------------------------------------------------------
 Current head (v.2.0.alpha4 RC)
 

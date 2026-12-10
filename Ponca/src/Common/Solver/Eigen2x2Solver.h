@@ -36,8 +36,8 @@ namespace Ponca
 
                 // Eigenvalues: roots of k^2 - tr(w) k + det(w) = 0
                 const Scalar tr    = Scalar(0.5) * (_w(0, 0) + _w(1, 1)); // 0.5 here reduces mult count
-                const Scalar det   = _w(0, 0) * _w(1, 1) - _w(0, 1) * _w(1, 0);
-                const Scalar delta = sqrt(max(tr * tr - det, Scalar(0)));
+                const Scalar hd    = Scalar(0.5) * (_w(0, 0) - _w(1, 1));
+                const Scalar delta = sqrt(max(hd * hd + _w(0, 1) * _w(1, 0), Scalar(0)));
                 m_eivals << tr - delta, tr + delta;
 
                 const Scalar tol = Eigen::NumTraits<Scalar>::dummy_precision() * (_w.cwiseAbs().maxCoeff() + Scalar(1));
