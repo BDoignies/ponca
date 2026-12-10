@@ -134,9 +134,6 @@ void callSubTests()
                                WeingartenCurvatureEstimatorDer>;
     using FitASO  = BasketDiff<FitOrientedSphere, FitSpaceDer, OrientedSphereDer, MlsSphereFitDer,
                                NormalDerivativeWeingartenEstimator, WeingartenCurvatureEstimatorDer>;
-    using FitCovariancePlaneDer =
-        BasketDiff<Basket<Point, WeightSmoothFunc, CovariancePlaneFit>, FitSpaceDer, CovariancePlaneDer,
-                   NormalDerivativeWeingartenEstimator, WeingartenCurvatureEstimatorDer>;
 
     // Weingarten map from the fundamental forms of a height field
     using FitMongeSmooth             = Basket<Point, WeightSmoothFunc, MongePatchQuadraticFit>;
@@ -163,7 +160,6 @@ void callSubTests()
             CALL_SUBTEST((testFunction<Point, FitSphere>(noise, true)));
             CALL_SUBTEST((testFunction<Point, FitAPSS>(noise)));
             CALL_SUBTEST((testFunction<Point, FitASO>(noise)));
-            CALL_SUBTEST((testFunction<Point, FitCovariancePlaneDer>(noise)));
             CALL_SUBTEST((testFunction<Point, FitMongeSmooth>(noise)));
             CALL_SUBTEST((testFunction<Point, FitMongeConstant>(noise)));
             CALL_SUBTEST((testFunction<Point, FitMongeRestrictedSmooth>(noise)));

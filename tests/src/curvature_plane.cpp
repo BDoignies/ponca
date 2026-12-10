@@ -183,6 +183,10 @@ void callSubTests()
     using FitMongeRestrictedSmooth = Basket<Point, WeightSmoothFunc, MongePatchRestrictedQuadraticFit>;
     //! [Curvature Estimator Monge Quadric Restricted]
     using FitMongeRestrictedConstant = Basket<Point, WeightConstantFunc, MongePatchRestrictedQuadraticFit>;
+    // Curvature estimators based on WaveJet fitting
+    using FitWaveJetSmooth   = Basket<Point, WeightSmoothFunc, WaveJet>;
+    using FitWaveJetConstant = Basket<Point, WeightConstantFunc, WaveJet>;
+    using FitOrientedWaveJet = Basket<Point, WeightSmoothFunc, OrientedWaveJet>;
 
     cout << "Testing with perfect plane..." << flush;
     for (int i = 0; i < g_repeat; ++i)
@@ -193,6 +197,9 @@ void callSubTests()
         CALL_SUBTEST((testFunction<Point, FitMongeConstant, EstimatorConstantNormalCovariance>()));
         CALL_SUBTEST((testFunction<Point, FitMongeRestrictedSmooth, FitSmoothNormalCovariance>()));
         CALL_SUBTEST((testFunction<Point, FitMongeRestrictedConstant, EstimatorConstantNormalCovariance>()));
+        CALL_SUBTEST((testFunction<Point, FitWaveJetSmooth, EstimatorSmoothNormalCovariance>()));
+        CALL_SUBTEST((testFunction<Point, FitWaveJetConstant, EstimatorConstantNormalCovariance>()));
+        CALL_SUBTEST((testFunction<Point, FitOrientedWaveJet, EstimatorSmoothNormalCovariance>()));
     }
     cout << "Ok..." << endl;
 
@@ -205,6 +212,9 @@ void callSubTests()
         CALL_SUBTEST((testFunction<Point, FitMongeConstant, EstimatorConstantNormalCovariance>(true)));
         CALL_SUBTEST((testFunction<Point, FitMongeRestrictedSmooth, EstimatorSmoothNormalCovariance>(true)));
         CALL_SUBTEST((testFunction<Point, FitMongeRestrictedConstant, EstimatorConstantNormalCovariance>(true)));
+        CALL_SUBTEST((testFunction<Point, FitWaveJetSmooth, EstimatorSmoothNormalCovariance>(true)));
+        CALL_SUBTEST((testFunction<Point, FitWaveJetConstant, EstimatorConstantNormalCovariance>(true)));
+        CALL_SUBTEST((testFunction<Point, FitOrientedWaveJet, EstimatorSmoothNormalCovariance>(true)));
     }
     cout << "Ok..." << endl;
 }

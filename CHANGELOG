@@ -14,6 +14,7 @@ Current head (TOOD)
 
 - Bug-fixes and code improvements
     - [fitting] Fix cancellation issues in EigenSolver2x2 (#xxx)
+    - [fitting] Fix getPointOnPlane degenerate generation (#xxx)
 
 
 --------------------------------------------------------------------------------

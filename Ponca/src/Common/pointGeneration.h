@@ -126,7 +126,7 @@ namespace Ponca
         } while (vRandomDirection == VectorType::Zero());
 
         vRandomDirection = vRandomDirection.normalized();
-        vRandomPoint     = vRandomDirection * _radius;
+        vRandomPoint = vRandomDirection * _radius * std::sqrt(Eigen::internal::random<Scalar>(Scalar(0), Scalar(1)));
         vRandomPoint += _vPosition;
 
         if (_bAddPositionNoise)
