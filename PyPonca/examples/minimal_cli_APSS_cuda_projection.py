@@ -43,7 +43,7 @@ def project_apss_cuda(pos, normals, scale):
 
     # Same API as on the CPU, with CUDA arrays. The scalar radius is stored on the device of pos_gpu
     fit = pyponca.APSS()
-    fit.setNeighborFilter(pos_gpu, scale, pyponca.Filters.SMOOTH_WEIGHT)
+    fit.setNeighborFilter(pos_gpu, radius = scale, nf = pyponca.Filters.SMOOTH_WEIGHT)
     fit.addComputation(pyponca.Computation.PROJECTION, pos_gpu)
     fit.addComputation(pyponca.Computation.GLS)
 

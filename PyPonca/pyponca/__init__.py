@@ -248,7 +248,7 @@ def __dispatchCompute(self, data, backend = _backend._UNSET):
     return ComputationResults([_backend.convert(r, outputBackend) for r in raw.results],
                                _backend.convert(raw.fitStatus, outputBackend))
 
-def __dispatchSetNeighborFilter(self, centers, radius = None, nf = Filters.SMOOTH_WEIGHT, *, k = None, normals = None):
+def __dispatchSetNeighborFilter(self, centers, *, radius = None, nf = Filters.SMOOTH_WEIGHT, k = None, normals = None):
     """
         Dispatch the setNeighborFilter call. Also accept the neighbor filter
         as input

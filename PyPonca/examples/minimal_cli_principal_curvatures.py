@@ -25,7 +25,7 @@ def compute_principal_curvatures(pos, normals, scale):
     tree = pyponca.KDTree(pyponca.PointCloud(pos, normals))
 
     fit = pyponca.ASO()
-    fit.setNeighborFilter(pos, scale, pyponca.Filters.SMOOTH_WEIGHT)
+    fit.setNeighborFilter(pos, radius = scale, nf = pyponca.Filters.SMOOTH_WEIGHT)
     fit.addComputation(pyponca.Computation.PRINCIPAL_CURVATURE)
 
     curv = fit.compute(tree).results[0]

@@ -25,7 +25,7 @@ def project_apss(pos, normals, scale):
     tree = pyponca.KDTree(pyponca.PointCloud(pos, normals))
 
     fit = pyponca.APSS()
-    fit.setNeighborFilter(pos, scale, pyponca.Filters.SMOOTH_WEIGHT)
+    fit.setNeighborFilter(pos, radius = scale, nf = pyponca.Filters.SMOOTH_WEIGHT)
     fit.addComputation(pyponca.Computation.PROJECTION, pos)
     fit.addComputation(pyponca.Computation.GLS)
 

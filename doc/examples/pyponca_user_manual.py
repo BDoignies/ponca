@@ -24,7 +24,7 @@ tree = tree.toDevice(pos)            # Copy of the tree and of its points on the
 # [kdtree]
 
 fit = pyponca.APSS()
-fit.setNeighborFilter(pos, 0.2)
+fit.setNeighborFilter(pos, radius = 0.2)
 
 # [results]
 fit.addComputation(pyponca.Computation.POTENTIAL)

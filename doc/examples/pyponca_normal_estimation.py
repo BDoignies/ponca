@@ -13,7 +13,7 @@ points = np.random.uniform(-1, 1, (10000, 3))  # float64 point cloud of shape (N
 radii  = 0.1                                   # A single radius, broadcast to every center
 
 fit = pyponca.CovariancePlaneFit()
-fit.setNeighborFilter(points, radii)           # One fit centered on each point
+fit.setNeighborFilter(points, radius = radii)  # One fit centered on each point
 fit.addComputation(pyponca.Computation.PRIMITIVE_GRADIENT)
 fit.addComputation(pyponca.Computation.MEAN_POSITION)
 

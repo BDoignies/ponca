@@ -20,7 +20,7 @@ queries = pos[::10] * 1.05                            # Some locations near the 
 radii   = np.full(queries.shape[0], 0.2)
 
 fit = pyponca.APSS()
-fit.setNeighborFilter(queries, radii, pyponca.Filters.SMOOTH_WEIGHT)
+fit.setNeighborFilter(queries, radius = radii, nf = pyponca.Filters.SMOOTH_WEIGHT)
 fit.addComputation(pyponca.Computation.PROJECTION, queries)  # Project each query on its own fit
 fit.addComputation(pyponca.Computation.GLS)
 

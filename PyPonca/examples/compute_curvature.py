@@ -46,7 +46,7 @@ def estimate_curvatures_ponca(tree, queries, radius=0.2):
         tuple: (projection, gls, kappa_est, kmean_est, k1_est, k2_est, dir1, dir2)
     """
     fit = pyponca.ASO()
-    fit.setNeighborFilter(queries, radius, pyponca.Filters.SMOOTH_WEIGHT)
+    fit.setNeighborFilter(queries, radius = radius, nf = pyponca.Filters.SMOOTH_WEIGHT)
     fit.addComputation(pyponca.Computation.PROJECTION, queries)
     fit.addComputation(pyponca.Computation.GLS)
     fit.addComputation(pyponca.Computation.PRINCIPAL_CURVATURE)

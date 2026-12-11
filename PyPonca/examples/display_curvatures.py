@@ -184,7 +184,7 @@ class PoncaCurvatureApp:
 
         # --- PyPonca Configuration & Execution ---
         fit = pyponca.ASO()
-        fit.setNeighborFilter(self.pos, radius, pyponca.Filters.SMOOTH_WEIGHT)
+        fit.setNeighborFilter(self.pos, radius = radius, nf = pyponca.Filters.SMOOTH_WEIGHT)
         fit.addComputation(pyponca.Computation.PROJECTION, self.pos)
         fit.addComputation(pyponca.Computation.GLS)
         fit.addComputation(pyponca.Computation.PRINCIPAL_CURVATURE)

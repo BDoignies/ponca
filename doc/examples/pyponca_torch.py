@@ -12,7 +12,7 @@ import pyponca
 points = torch.rand((1000, 3), dtype=torch.float32)
 
 fit = pyponca.SphereFit()
-fit.setNeighborFilter(points, 0.2)
+fit.setNeighborFilter(points, radius = 0.2)
 fit.addComputation(pyponca.Computation.ALGEBRAIC_SPHERE)
 sphere = fit.compute(points).results[0]  # torch.Tensor of shape (1000, 2 + 3)
 # [torch]

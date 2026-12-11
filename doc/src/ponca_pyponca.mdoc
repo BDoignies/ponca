@@ -59,7 +59,7 @@ namespace Ponca
 
     \code{.py}
         fit = pyponca.<MethodName>()                     # 1. Choose a fitting method
-        fit.setNeighborFilter(centers, radii)            # 2. Describe the neighborhoods (one fit per center)
+        fit.setNeighborFilter(centers, radius = radii)   # 2. Describe the neighborhoods (one fit per center)
         fit.addComputation(pyponca.Computation.<ID>)     # 3. Describe what to extract (as many times as needed)
         fit.addComputation(pyponca.Computation.<ID>, input)
         output = fit.compute(points)                     # 4. Run every fit
@@ -198,8 +198,8 @@ namespace Ponca
     cloud) raises a `NotImplementedError`.
 
     A compute object provides three methods:
-     - `setNeighborFilter(centers, radius = None, nf = pyponca.Filters.SMOOTH_WEIGHT, *, k = None, normals = None)`:
-       sets the neighborhoods, see \ref pyponca_manual_filters (`k` and `normals` must be passed by name),
+     - `setNeighborFilter(centers, *, radius = None, nf = pyponca.Filters.SMOOTH_WEIGHT, k = None, normals = None)`:
+       sets the neighborhoods, see \ref pyponca_manual_filters (every argument but `centers` must be passed by name),
      - `addComputation(id, input = None)`: appends a computation to perform after each fit, see
        \ref pyponca_manual_computations,
      - `compute(data)`: performs all fits on `data` (a `PointCloud`, a `KDTree` or a raw `(N, D)` array) and returns
@@ -212,13 +212,13 @@ namespace Ponca
 
     \subsubsection pyponca_manual_filters Neighbor filters
 
-    `setNeighborFilter(centers, radius, nf, *, k, normals)` describes the set of neighborhoods to process: one
-    independent fit is performed for each center. `k` and `normals` are keyword-only arguments, e.g.
-    `fit.setNeighborFilter(centers, 0.1, k = 16)` or `fit.setNeighborFilter(centers, radii, normals = normals)`.
+    `setNeighborFilter(centers, *, radius, nf, k, normals)` describes the set of neighborhoods to process: one
+    independent fit is performed for each center. Every argument but `centers` is keyword-only, e.g.
+    `fit.setNeighborFilter(centers, radius = 0.1, k = 16)` or `fit.setNeighborFilter(centers, radius = radii, normals = normals)`.
      - `centers` is an array of shape `(M, D)`. `M` does not need to match the size of the point cloud.
      - `radius` is a 1D array of shape `(M,)`, or a scalar (python or NumPy number, or an array of shape `(1,)`) to
        use the same radius for every center. A scalar is stored on the device of `centers`, so `fit.setNeighborFilter(
-       centers, 0.1)` also works with CUDA centers.
+       centers, radius = 0.1)` also works with CUDA centers.
      - `nf` is the weighting scheme, among the `pyponca.Filters` listed below.
      - `k` is the number of neighbors: a 1D integer array of shape `(M,)` stored on the device of `centers`
        (converted to `int32` if needed), or an integer (python or NumPy, or an array of shape `(1,)`) to use the same
@@ -445,8 +445,8 @@ namespace Ponca
 
     \code{.py}
         fit = pyponca.Fit()
-        fit.setNeighborFilter(locations, radii)  # All the neighborhoods at once
-        fit.addComputation(id, input)            # What to extract from each fit
+        fit.setNeighborFilter(locations, radius = radii)  # All the neighborhoods at once
+        fit.addComputation(id, input)                     # What to extract from each fit
         fit.addComputation(id, input)
         output = fit.compute(points)             # Performs every fit
     \endcode

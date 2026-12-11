@@ -183,7 +183,7 @@ class TestAPI(unittest.TestCase):
 
                     for data in [pc, pyponca.PointCloud(pc, pc), self.kdtree(pc), self.kdtree(pc, False)]:
                         object = pyponca.__dict__[co]()
-                        object.setNeighborFilter(pc, ts, flt, normals = pc)
+                        object.setNeighborFilter(pc, radius = ts, nf = flt, normals = pc)
                         object.addComputation(pyponca.Computation.NONE)
                         try:
                             result = object.compute(data)
@@ -212,7 +212,7 @@ class TestAPI(unittest.TestCase):
                 # Helper function to try with different data
                 def test(data):
                     obj = cls()
-                    obj.setNeighborFilter(pc, ts, normals = pc)
+                    obj.setNeighborFilter(pc, radius = ts, normals = pc)
                     obj.addComputation(pyponca.Computation.NONE)
                     with self.assertRaisesUnless(self.supports(co)):
                         obj.compute(data)
@@ -228,7 +228,7 @@ class TestAPI(unittest.TestCase):
         for pc in self.pcs:
             hostpc = self.tohost(pc)
             object = pyponca.MeanPosition()
-            object.setNeighborFilter(hostpc, np.ones((self.N,), dtype=hostpc.dtype))
+            object.setNeighborFilter(hostpc, radius = np.ones((self.N,), dtype=hostpc.dtype))
             object.addComputation(pyponca.Computation.MEAN_POSITION)
             with self.assertRaisesUnless(self.onHost):
                 object.compute(pc)
@@ -240,7 +240,7 @@ class TestAPI(unittest.TestCase):
         pc = self.pc3d
         object = pyponca.MeanNormal()
         # The radius covers the whole cloud, so that every fit has neighbors
-        object.setNeighborFilter(pc, self.todevice(np.full((1,), 10, dtype=np.float64)))
+        object.setNeighborFilter(pc, radius = self.todevice(np.full((1,), 10, dtype=np.float64)))
         object.addComputation(pyponca.Computation.MEAN_NORMAL)
         result = self.tohost(object.compute(pc).results[0])
         np.testing.assert_array_equal(result, np.zeros((self.N, 3)))

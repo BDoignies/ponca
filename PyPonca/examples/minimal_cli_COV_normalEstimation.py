@@ -26,7 +26,7 @@ def compute_pca_normals(pos, scale):
     tree = pyponca.KDTree(pyponca.PointCloud(pos))
 
     fit = pyponca.CovariancePlaneFit()
-    fit.setNeighborFilter(pos, scale, pyponca.Filters.SMOOTH_WEIGHT)
+    fit.setNeighborFilter(pos, radius = scale, nf = pyponca.Filters.SMOOTH_WEIGHT)
     fit.addComputation(pyponca.Computation.PRIMITIVE_GRADIENT)
 
     normals = fit.compute(tree).results[0]

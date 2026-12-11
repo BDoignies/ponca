@@ -124,7 +124,7 @@ class TestAccuracy(unittest.TestCase):
                 object = pyponca.__dict__[method]()
                 id = pyponca.Computation[function]
 
-                object.setNeighborFilter(self.todevice(self.analysisLocation), self.todevice(self.analysisScale),
+                object.setNeighborFilter(self.todevice(self.analysisLocation), radius = self.todevice(self.analysisScale),
                                          normals = self.todevice(self.analysisNormals))
                 object.addComputation(id, self.todevice(input) if input is not None else None)
 
@@ -237,7 +237,7 @@ class TestAccuracy(unittest.TestCase):
 
         object = pyponca.MeanNormal()
         # The radius covers the whole cloud, so that every fit has neighbors
-        object.setNeighborFilter(self.devicepos, self.todevice(np.full((1,), 1e6, dtype=np.float64)))
+        object.setNeighborFilter(self.devicepos, radius = self.todevice(np.full((1,), 1e6, dtype=np.float64)))
         object.addComputation(pyponca.Computation.MEAN_NORMAL)
         result = self.tohost(object.compute(tree).results[0])
         np.testing.assert_array_equal(result, np.zeros(self.pos.shape))
